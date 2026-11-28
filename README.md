@@ -1,5 +1,7 @@
 # Ibex Demo System
 
+![HelloFPGA Smart Artix board (XC7A50T-2FGG484I)](doc/smartartix/smart-artix-board.png "HelloFPGA Smart Artix board, the target of this fork")
+
 > **This fork adds a port to the [HelloFPGA Smart Artix](http://www.hellofpga.com/index.php/2025/11/21/smart-artix/)
 > board (XC7A50T-2FGG484I), built with Vivado 2018.3 on Windows.** The upstream Arty/Nexys/etc. targets are untouched.
 >
