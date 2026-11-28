@@ -1,5 +1,25 @@
 # Ibex Demo System
 
+> **This fork adds a port to the [HelloFPGA Smart Artix](http://www.hellofpga.com/index.php/2025/11/21/smart-artix/)
+> board (XC7A50T-2FGG484I), built with Vivado 2018.3 on Windows.** The upstream Arty/Nexys/etc. targets are untouched.
+>
+> **What was adapted**
+> * New board top level `rtl/fpga/top_smartartix.sv`: 50 MHz PLL, `KEY3` as reset, `KEY1/2` as inputs,
+>   `LED1/2` and 6 header pins as GPIO outputs, UART2 through the on-board FTDI.
+> * New constraints `data/pins_smartartix.xdc` (pins from the schematic, LVCMOS33, QSPI x4 boot settings).
+> * New FuseSoC target `synth_smartartix` (part `xc7a50tfgg484-2`) in `ibex_demo_system.core`;
+>   `pulp_riscv_dbg.core` gets the BSCANE2 JTAG TAP for it.
+> * Vivado 2018.3 fix: removed the `SIM_DEVICE` parameter from `BUFGCE` in `prim_xilinx_clock_gating.sv`.
+> * Bring-up program `sw/c/demo/smartartix_hello` (LEDs alternate, UART prints ticks and key state) and
+>   `util/bin2vmem.py` to create the `.vmem` without `srec_cat`.
+> * `util/make_windows_pkg.sh` generates a self-contained package (firmware + FuseSoC-generated Vivado
+>   scripts + `build_fw.bat` / `build_ibex.bat`) to build the bitstream with Vivado on Windows.
+>
+> **Quick start:** `util/make_windows_pkg.sh` on Linux, copy the output to Windows, run `build_ibex.bat`,
+> program the `.bit` (or a `.mcs` for QSPI flash). The program is embedded in the block RAM, so changing
+> the C code means rebuilding the bitstream. Details: [doc/smartartix/README.md](doc/smartartix/README.md) and the
+> [Chinese guide](doc/smartartix/IBEX_SMART_ARTIX_GUIDE.html). The OpenOCD config for this board is untested.
+
 ![Ibex demo system block diagram](doc/IbexDemoSystemBlockDiagram.png "Ibex demo system block diagram with in the center an Ibex processor connected by a memory bus to the RAM, GPIO, SPI, UART and debug module. Switches, buttons and LEDs are connected to the GPIO. The LCD is driven by SPI. The UART is used for a serial console. Finally, the debug module is used to drive the JTAG.")
 
 Ibex Demo System is an example RISC-V SoC primarily targeting the Arty A7-35T FPGA board.
