@@ -1,0 +1,15 @@
+anytree==2.13.0
+attrs==26.1.0
+edalize @ git+https://github.com/lowRISC/edalize.git@5ae2c3e1ca306e27d81ce5fcc769f62cb7ac42d0
+fusesoc @ git+https://github.com/lowRISC/fusesoc.git@14dfc825ced58fe1fb343662fa80fc4fbd0fdc50
+hjson==3.1.0
+Jinja2==3.1.6
+Mako==1.4.3
+MarkupSafe==3.0.4
+okonomiyaki==3.0.0
+packaging==26.4
+pyparsing==3.3.3
+PyYAML==6.0.4
+simplesat==0.9.2
+six==1.17.0
+wheel==0.48.0
