@@ -1,8 +1,10 @@
 [HTML version](index.html) (download and open locally) | Markdown version below
 
+
+
 # 从 LED 到 RISC-V:Verilog 入门小书
 
-配套硬件:HelloFPGA **Smart Artix**(XC7A50T-2FGG484I);配套代码:[huangweiliang/ibex-demo-system](https://github.com/huangweiliang/ibex-demo-system)(main 分支)。 本书所有代码引用的都是仓库里真实存在的文件,路径写在每个代码块上方。
+配套硬件:HelloFPGA **Smart Artix**(XC7A50T-2FGG484I);配套代码:[huangweiliang/ibex-demo-system](https://github.com/huangweiliang/ibex-demo-system)(main 分支)。 本书所有代码引用的都是仓库里真实存在的文件,路径写在每个代码块上方。书中的代码在原文基础上**增加了中文注释**(原文件注释较少),并对新语法做了简短解释;注释以 `//` 开头,是书中加的,不是仓库原文。
 
 ## 目录
 
@@ -101,17 +103,22 @@ XC7A50T 大约有 32,600 个 LUT、65,200 个 FF、75 块 36Kb BRAM。本项目�
 
 取自 rtl/fpga/top\_smartartix.sv(开头)
 
+    // 语法:module 模块名 #(参数列表) (端口列表);  ... endmodule
+    // 可以把 module 想成"一块芯片的设计图":先画引脚,再画内部电路。
     module top_smartartix #(
+      // parameter = 编译期常量,实例化时可以被外部覆盖。
+      // 这里是 BRAM 初始化文件的路径字符串,默认为空。
       parameter SRAMInitFile = ""
     ) (
-      input        IO_CLK,    // 50 MHz oscillator
-      input        IO_RST_N,  // KEY3, active low
-      input  [1:0] KEY,       // KEY1, KEY2 (active low)
-      output [1:0] LED,       // LED1, LED2 (active high)
-      ...
+      // 端口:方向 [高位:低位] 名字。没有 [] 就是 1 位。
+      input        IO_CLK,    // input  = 信号从外面进来;50 MHz 晶振
+      input        IO_RST_N,  // 名字以 _N 结尾 = 低电平有效(按下为 0)
+      input  [1:0] KEY,       // [1:0] = 2 位总线:KEY[1] 和 KEY[0]
+      output [1:0] LED,       // output = 信号送出去;高电平点亮
+      ...                     // (后面的端口省略)
     );
-      ...
-    endmodule
+      ...                     // 模块内部的电路写在这里
+    endmodule                 // 模块结束(没有分号)
 
 -   `module 名字 #(参数) (端口);` … `endmodule`:一块"电路"的定义。
 -   `input / output`:方向。`[1:0]` 表示 2 位宽的总线,下标 1 是最高位。
@@ -122,9 +129,12 @@ XC7A50T 大约有 32,600 个 LUT、65,200 个 FF、75 块 36Kb BRAM。本项目�
 
 传统 Verilog 用 `wire`(导线)和 `reg`(在 always 里赋值的变量)。SystemVerilog 统一用 `logic`,既可以接导线也可以做触发器,是否变成触发器取决于**怎么赋值**(见第 3 章),不取决于类型名。
 
-    logic        a;          // 1 bit
-    logic [7:0]  gp_o;       // 8 bit,gp_o[7] 是最高位
-    logic [2:0][7:0] gp_i_q; // 二维:3 个 8 bit 的"层"(gpio.sv 里用于同步器)
+    // 语法:logic [高位:低位] 名字;   不写 [] 就是 1 位
+    logic        a;          // 1 bit,只能是 0 或 1(仿真中还可能是 x=未知、z=高阻)
+    logic [7:0]  gp_o;       // 8 bit,gp_o[7] 是最高位(MSB),gp_o[0] 是最低位(LSB)
+    logic [2:0][7:0] gp_i_q; // 二维(packed 数组):3 个 8 bit 的"层"
+                             // gp_i_q[0] 是第一层,gp_i_q[0][3] 是第一层的第 3 位
+                             // (gpio.sv 里用它做 3 级同步器)
 
 ### 2.3 数字字面量
 
@@ -140,8 +150,11 @@ XC7A50T 大约有 32,600 个 LUT、65,200 个 FF、75 块 36Kb BRAM。本项目�
 
 取自 top\_smartartix.sv
 
-    assign LED     = gp_o[1:0];   // 取低 2 位送给 LED
-    assign GPO_HDR = gp_o[7:2];   // 取高 6 位送给排针
+    // 语法:assign 左边 = 右边;
+    // assign 不是"执行一次",而是把右边永久连到左边——右边变化,左边立即跟着变。
+    // 左边必须是 wire / logic / 输出端口。
+    assign LED     = gp_o[1:0];   // [1:0] = 位切片:取第 1、0 位,送给 LED 引脚
+    assign GPO_HDR = gp_o[7:2];   // 取第 7..2 位(共 6 位),送给排针
 
 `assign` 是**持续赋值**:等号右边一变,左边立刻跟着变。它就是一根导线(加上可能的逻辑门)。
 
@@ -168,14 +181,17 @@ XC7A50T 大约有 32,600 个 LUT、65,200 个 FF、75 块 36Kb BRAM。本项目�
 
 取自 top\_smartartix.sv
 
+    // 语法:模块名 #(.参数名(值), ...) 实例名 (.端口名(信号), ...);
+    // 这相当于"在电路板上再焊一块 ibex_demo_system 芯片",并把它的引脚连到线上。
+    // 同一个模块可以实例化多次,每次都是一份独立的硬件。
     ibex_demo_system #(
-      .GpiWidth     ( 8            ),   // 覆盖参数
-      .GpoWidth     ( 8            ),
-      .SRAMInitFile ( SRAMInitFile )
-    ) u_ibex_demo_system (              // 实例名,习惯以 u_ 开头
-      .clk_sys_i (clk_sys),             // .端口名(外部信号)
-      .gp_i      ({6'b0, ~KEY}),
-      .pwm_o     (),                    // 空括号:输出不使用
+      .GpiWidth     ( 8            ),   // #(...) 里是参数:把本实例的 GpiWidth 设为 8
+      .GpoWidth     ( 8            ),   // 点号 . 表示"按名字连接",顺序无关
+      .SRAMInitFile ( SRAMInitFile )    // 把本模块的参数传给下一层
+    ) u_ibex_demo_system (              // 实例名;lowRISC 习惯以 u_ 开头
+      .clk_sys_i (clk_sys),             // .子模块端口名(本模块里的信号)
+      .gp_i      ({6'b0, ~KEY}),        // {a,b} 拼接;~ 按位取反
+      .pwm_o     (),                    // 空括号 = 此输出不使用,悬空
       ...
     );
 
@@ -187,12 +203,17 @@ XC7A50T 大约有 32,600 个 LUT、65,200 个 FF、75 块 36Kb BRAM。本项目�
 
 ### 3.1 always\_ff:描述触发器
 
+    // 语法:always_ff @(触发条件) begin ... end
+    //   always_ff  = 告诉工具"这里描述的是触发器(时序逻辑)"
+    //   @(posedge clk_i)  = 在 clk_i 的上升沿(0→1)触发
+    //   or negedge rst_ni = 或者 rst_ni 的下降沿(1→0)触发 → 异步复位
+    //   begin ... end 相当于 C 里的 { ... }
     always_ff @(posedge clk_i or negedge rst_ni) begin
-      if (!rst_ni) begin
-        q <= '0;          // 复位值
+      if (!rst_ni) begin      // ! 是逻辑非;rst_ni 为 0(复位有效)
+        q <= '0;              // '0 = 所有位都置 0,位宽自动匹配 q
       end else begin
-        q <= d;           // 每个时钟上升沿:q 取走 d
-      end
+        q <= d;               // <= 非阻塞赋值:时钟沿到来时 q 取走 d
+      end                     // 没有被赋值的分支,q 保持原值(这就是"记忆")
     end
 
 -   `@(posedge clk_i ...)`:敏感列表——"时钟上升沿触发"。
@@ -207,30 +228,34 @@ XC7A50T 大约有 32,600 个 LUT、65,200 个 FF、75 块 36Kb BRAM。本项目�
 本书自带 book/code/blink.sv(已用 Verilator 仿真验证)
 
     module blink #(
+      // parameter int unsigned:无符号整数类型的参数;50_000_000 里的 _ 只是便于阅读
       parameter int unsigned ClkHz = 50_000_000
     ) (
       input  logic clk_i,
-      input  logic rst_ni,   // active low
+      input  logic rst_ni,   // active low:为 0 时复位
       output logic led_o
     );
-      localparam int unsigned HalfPeriod = ClkHz / 2;  // clock cycles in 0.5 s
+      // localparam = 模块内部的常量(外部不能改);这里是 0.5 秒包含多少个时钟周期
+      localparam int unsigned HalfPeriod = ClkHz / 2;
 
+      // $clog2(N) = 向上取整的 log2(N),是"编译期函数",算出计数 0..N-1 需要几位
+      // 例如 HalfPeriod=25_000_000 → 25 位。后缀 _q 表示"触发器的输出"
       logic [$clog2(HalfPeriod)-1:0] cnt_q;
       logic                          led_q;
 
       always_ff @(posedge clk_i or negedge rst_ni) begin
         if (!rst_ni) begin
-          cnt_q <= '0;
-          led_q <= 1'b0;
+          cnt_q <= '0;                          // 复位:计数器清零
+          led_q <= 1'b0;                        // 1'b0 = 1 位二进制 0
         end else if (cnt_q == HalfPeriod - 1) begin
-          cnt_q <= '0;
-          led_q <= ~led_q;
+          cnt_q <= '0;                          // 数满了:清零重新数
+          led_q <= ~led_q;                      // ~ 按位取反:亮灭翻转
         end else begin
-          cnt_q <= cnt_q + 1'b1;
+          cnt_q <= cnt_q + 1'b1;                // 否则每个时钟 +1(综合成加法器)
         end
       end
 
-      assign led_o = led_q;
+      assign led_o = led_q;   // 把内部寄存器连到输出口
     endmodule
 
 逐行理解:
@@ -244,19 +269,20 @@ XC7A50T 大约有 32,600 个 LUT、65,200 个 FF、75 块 36Kb BRAM。本项目�
 book/code/blink\_top.sv 和 blink\_smartartix.xdc
 
     module blink_top (
-      input        IO_CLK,    // 50 MHz, pin Y18
+      input        IO_CLK,    // 50 MHz, pin Y18(管脚号在 .xdc 里指定)
       input        IO_RST_N,  // KEY3, pin T20
       output [1:0] LED
     );
-      logic led;
+      logic led;              // 内部连线,接 blink 的输出
 
-      blink #(.ClkHz(50_000_000)) u_blink (
+      blink #(.ClkHz(50_000_000)) u_blink (   // 实例化上面写的 blink 模块
         .clk_i (IO_CLK),
         .rst_ni(IO_RST_N),
         .led_o (led)
       );
 
-      assign LED = {~led, led};  // LED2 is the opposite of LED1
+      // {a, b} 拼接:LED[1] = ~led(取反),LED[0] = led → 两灯交替
+      assign LED = {~led, led};
     endmodule
 
 在 Vivado 中新建 RTL 工程(器件 `xc7a50tfgg484-2`),加入 `blink.sv`、`blink_top.sv` 和 `blink_smartartix.xdc`,顶层选 `blink_top`,Generate Bitstream 并下载,即可看到两颗 LED 交替闪烁。这个小实验强烈建议先做,体会"Verilog → 灯亮"的完整流程。
@@ -267,10 +293,13 @@ book/code/blink\_top.sv 和 blink\_smartartix.xdc
 
 外部按键是**异步信号**(跟你的时钟没关系)。直接使用可能让触发器进入亚稳态。标准做法:连续打 2\~3 拍:
 
+    // logic [2:0][GpiWidth-1:0]:3 层、每层 GpiWidth 位
     logic [2:0][GpiWidth-1:0] gp_i_q;
     ...
-    gp_i_q <= {gp_i_q[1:0], gp_i};   // 每拍整体左移一层
-    ...  // 之后只使用 gp_i_q[2]
+    // {a, b}:拼接。{gp_i_q[1:0], gp_i} = 旧的第 0、1 层(变成第 1、2 层)+ 新输入(第 0 层)
+    // 右边在时钟沿之前求值,所以整体"移位"一格。(<= 非阻塞赋值,在时序块里)
+    gp_i_q <= {gp_i_q[1:0], gp_i};
+    ...  // 之后只使用 gp_i_q[2],前两级用来"吸收"亚稳态
 
 这是一个三级移位寄存器,`gp_i` 进到 `gp_i_q[0]`,下一拍到 `[1]`,再下一拍到 `[2]`。使用最后一级,亚稳态在前两级就衰减掉。
 
@@ -284,12 +313,15 @@ book/code/blink\_top.sv 和 blink\_smartartix.xdc
 
 取自 rtl/system/gpio.sv:读数据选择
 
+    // 语法:always_comb begin ... end —— 组合逻辑,输入一变输出立即重新计算
+    // 这里用阻塞赋值 "=";if / else if / else 的顺序就是优先级(前面的优先)
     always_comb begin
-      if (gp_i_dbnc_rd_en_q)
+      if (gp_i_dbnc_rd_en_q)           // 上一拍读的是 IN_DBNC 寄存器?
+        // {N{x}} = 把 x 重复 N 次。这里补 (32-8)=24 个 0,再接上 8 位数据 → 零扩展到 32 位
         device_rdata_o = {{(DataWidth - GpiWidth){1'b0}}, gp_i_dbnc};
-      else if (gp_i_rd_en_q)
-        device_rdata_o = {{(DataWidth - GpiWidth){1'b0}}, gp_i_q[2]};
-      else
+      else if (gp_i_rd_en_q)           // 读的是 IN 寄存器?
+        device_rdata_o = {{(DataWidth - GpiWidth){1'b0}}, gp_i_q[2]};  // 同步后的原始输入
+      else                             // 其它情况(读 OUT 寄存器):返回当前输出值
         device_rdata_o = {{(DataWidth - GpoWidth){1'b0}}, gp_o};
     end
 
@@ -314,36 +346,40 @@ book/code/blink\_top.sv 和 blink\_smartartix.xdc
       end
     end
 
-    // 组合部分
+    // 语法:case (表达式) 值1: ... 值2: ... endcase —— 多路分支(类似 C 的 switch,但不需要 break)
+    // 状态名 IDLE/START/PROC/STOP 来自 typedef enum(枚举):给数字起名字
+    // 下面这段是"下一状态逻辑":根据当前状态 tx_state_q 算出 tx_state_d
     always_comb begin
+      // 先给所有输出赋"默认值"——这样无论走哪个分支都不会漏赋值(否则会产生锁存器)
       uart_tx_o         = 1'b0;
-      tx_bit_counter_d  = tx_bit_counter_q;   // 默认保持不变
+      tx_bit_counter_d  = tx_bit_counter_q;   // 默认:保持不变
       tx_current_byte_d = tx_current_byte_q;
       tx_next_byte      = 1'b0;
       tx_state_d        = tx_state_q;
 
       case (tx_state_q)
         IDLE: begin
-          uart_tx_o = 1'b1;                    // 线路空闲为高
-          if (tx_fifo_rvalid) tx_state_d = START;
+          uart_tx_o = 1'b1;                    // 串口线空闲时为高电平
+          if (tx_fifo_rvalid) tx_state_d = START;   // FIFO 里有数据 → 开始发送
         end
         START: begin
-          uart_tx_o         = 1'b0;            // 起始位 = 低
+          uart_tx_o         = 1'b0;            // 起始位 = 低电平
           tx_state_d        = PROC;
-          tx_bit_counter_d  = 3'd0;
-          tx_current_byte_d = tx_fifo_rdata;   // 从 FIFO 取一个字节
-          tx_next_byte      = 1'b1;
+          tx_bit_counter_d  = 3'd0;            // 3'd0 = 3 位十进制数 0
+          tx_current_byte_d = tx_fifo_rdata;   // 从 FIFO 取出要发的字节
+          tx_next_byte      = 1'b1;            // 通知 FIFO 弹出下一个
         end
         PROC: begin
-          uart_tx_o = tx_current_byte_q[0];    // 先发最低位 LSB
-          tx_current_byte_d = {1'b0, tx_current_byte_q[7:1]};  // 右移
-          if (tx_bit_counter_q == 3'd7) tx_state_d = STOP;
-          else tx_bit_counter_d = tx_bit_counter_q + 3'd1;
+          uart_tx_o = tx_current_byte_q[0];    // 发最低位(UART 先发 LSB)
+          // {1'b0, x[7:1]} = 逻辑右移一位:高位补 0,丢掉 x[0]
+          tx_current_byte_d = {1'b0, tx_current_byte_q[7:1]};
+          if (tx_bit_counter_q == 3'd7) tx_state_d = STOP;     // 8 位发完
+          else tx_bit_counter_d = tx_bit_counter_q + 3'd1;     // 否则计数 +1
         end
         STOP: begin
-          uart_tx_o = 1'b1;                    // 停止位 = 高
-          if (tx_fifo_rvalid) tx_state_d = START;
-          else                tx_state_d = IDLE;
+          uart_tx_o = 1'b1;                    // 停止位 = 高电平
+          if (tx_fifo_rvalid) tx_state_d = START;   // 还有数据:连续发送下一个
+          else                tx_state_d = IDLE;    // 没有了:回到空闲
         end
       endcase
     end
@@ -361,12 +397,15 @@ book/code/blink\_top.sv 和 blink\_smartartix.xdc
 
 取自 gpio.sv:为每一位输入实例化一个去抖器
 
+    // 语法:for (genvar i = 0; i < N; i++) begin : 名字 ... end
+    //   generate-for:在"编译/综合时"展开,生成 N 份硬件(不是运行时循环)
+    //   genvar = 只用于 generate 的循环变量;块名 gen_debounce 必须写,方便工具命名
     for (genvar i = 0; i < GpiWidth; i++) begin : gen_debounce
-      debounce #(.ClkCount(500)) dbnc (
-        .clk_i,
+      debounce #(.ClkCount(500)) dbnc (   // 每次循环实例化一个 debounce
+        .clk_i,                           // 简写:.clk_i 等价于 .clk_i(clk_i)(同名信号)
         .rst_ni,
-        .btn_i(gp_i_q[2][i]),
-        .btn_o(gp_i_dbnc[i])
+        .btn_i(gp_i_q[2][i]),             // 第 i 位输入
+        .btn_o(gp_i_dbnc[i])              // 第 i 位去抖结果
       );
     end
 
@@ -376,9 +415,12 @@ book/code/blink\_top.sv 和 blink\_smartartix.xdc
 
 CPU 写 32 位总线时可以只写其中某些字节(例如 `sb` 指令只写 1 字节)。`device_be_i[3:0]` 每一位对应一个字节。gpio.sv 用 generate 为每个字节生成一个选择:
 
-    for (genvar i_byte = 0; i_byte < 4; ++i_byte) begin : gen_gp_o_d;
+    for (genvar i_byte = 0; i_byte < 4; ++i_byte) begin : gen_gp_o_d;   // 对 4 个字节各生成一份
+      // generate-if:条件在编译时判断,不满足的分支根本不生成硬件
       if (i_byte * 8 < GpoWidth) begin : gen_gp_o_d_inner
+        // 本字节覆盖的最高位 +1;最后一个字节可能不满 8 位,所以取较小者
         localparam int gpo_byte_end = (i_byte + 1) * 8 <= GpoWidth ? (i_byte + 1) * 8 : GpoWidth;
+        // x[高:低] 位切片;被使能(be=1)的字节取新数据,否则保持旧值 gp_o
         assign gp_o_d[gpo_byte_end - 1 : i_byte * 8] =
           device_be_i[i_byte] ? device_wdata_i[gpo_byte_end - 1 : i_byte * 8]
                               : gp_o[gpo_byte_end - 1 : i_byte * 8];
@@ -397,20 +439,25 @@ Vivado 综合一次要几分钟,仿真只要几秒。设计过程中 90% 的 bug
 book/code/blink\_tb.sv
 
     // Testbench for blink.sv. ClkHz = 20 so the LED toggles every 10 clock cycles.
-    module blink_tb;
-      logic clk = 0;
-      logic rst_n = 0;
+    module blink_tb;                   // testbench 没有端口
+      logic clk = 0;                   // 声明时直接给初值(仅仿真可用)
+      logic rst_n = 0;                 // 一开始处于复位
       logic led;
 
+      // #(.ClkHz(20)) 把参数改成 20:一个"半周期"只有 10 个时钟,仿真很快就能看到翻转
       blink #(.ClkHz(20)) dut (.clk_i(clk), .rst_ni(rst_n), .led_o(led));
 
-      always #5 clk = ~clk;  // 10 time units per clock period
+      // #5 = 延时 5 个时间单位(仅仿真)。always 没有敏感列表 → 永远循环:
+      // 每 5 个单位翻转一次 clk,所以周期为 10
+      always #5 clk = ~clk;
 
+      // initial = 仿真开始时执行一次的"顺序脚本"(这里像 C 一样按顺序执行)
       initial begin
-        #22 rst_n = 1;       // release reset
-        #400 $finish;
+        #22 rst_n = 1;       // 等 22 个单位后释放复位
+        #400 $finish;        // 再跑 400 个单位后结束仿真($开头是系统任务)
       end
 
+      // always @(led):只要 led 发生变化就执行;$display 类似 printf,%0t 打印时间
       always @(led) $display("t=%0t  led=%b", $time, led);
     endmodule
 
@@ -461,14 +508,17 @@ rtl/fpga/top\_smartartix.sv(节选,第 1–60 行)
       output       SPI_SCK
     );
 
+      // 本模块内部连线:clk_sys/rst_sys_n 由 clkgen 驱动,gp_o 由 SoC 驱动
+      // logic [7:0] gp_o 声明一个 8 位总线,[7:0] 表示 bit7(高)到 bit0(低)
       logic clk_sys, rst_sys_n;
       logic [7:0] gp_o;
 
+      // 实例化 SoC:#( ) 里改参数,( ) 里连端口(都是 .名字(信号) 的按名连接)
       ibex_demo_system #(
-        .GpiWidth     ( 8            ),
-        .GpoWidth     ( 8            ),
+        .GpiWidth     ( 8            ),   // 通用输入 8 位
+        .GpoWidth     ( 8            ),   // 通用输出 8 位
         .PwmWidth     ( 12           ),
-        .SRAMInitFile ( SRAMInitFile )
+        .SRAMInitFile ( SRAMInitFile )    // 程序镜像文件,变成 BRAM 初值
       ) u_ibex_demo_system (
         .clk_sys_i (clk_sys),
         .rst_sys_ni(rst_sys_n),
@@ -528,19 +578,30 @@ top\_smartartix.sv 后半部分
       logic clk_50_buf, clk_50_unbuf;
       logic clk_fb_buf, clk_fb_unbuf;
 
-      IBUF io_clk_ibuf (.I(IO_CLK), .O(io_clk_buf));
+      // 下面 3 个都是 Xilinx"原语":不是自己写的模块,而是芯片里真实存在的硬件单元。
+      // 语法与实例化模块相同:原语名 #(参数) 实例名 (.端口(信号));
+      IBUF io_clk_ibuf (.I(IO_CLK), .O(io_clk_buf));   // 输入缓冲:管脚 → 芯片内部
 
-      PLLE2_ADV #(
+      PLLE2_ADV #(     // 锁相环:50 MHz × CLKFBOUT_MULT / DIVCLK_DIVIDE = VCO 频率
         .BANDWIDTH("OPTIMIZED"), .COMPENSATION("ZHOLD"), .STARTUP_WAIT("FALSE"),
-        .DIVCLK_DIVIDE(1), .CLKFBOUT_MULT(24), .CLKOUT0_DIVIDE(24),
-        .CLKIN1_PERIOD(20.000), ...
-      ) pll ( .CLKIN1(io_clk_buf), .CLKFBIN(clk_fb_buf), .CLKFBOUT(clk_fb_unbuf),
-              .CLKOUT0(clk_50_unbuf), .LOCKED(locked_pll), ... );
+        .DIVCLK_DIVIDE(1),      // 输入先除 1
+        .CLKFBOUT_MULT(24),     // VCO = 50 × 24 = 1200 MHz
+        .CLKOUT0_DIVIDE(24),    // 输出0 = 1200 / 24 = 50 MHz
+        .CLKIN1_PERIOD(20.000), // 输入周期 20 ns(告诉工具输入是 50 MHz)
+        ...
+      ) pll ( .CLKIN1(io_clk_buf),       // 输入时钟
+              .CLKFBIN(clk_fb_buf),      // 反馈时钟(PLL 把输出绕回来比较相位)
+              .CLKFBOUT(clk_fb_unbuf),
+              .CLKOUT0(clk_50_unbuf),    // 输出时钟(未经缓冲)
+              .LOCKED(locked_pll),       // 1 = 频率已稳定
+              ... );
 
+      // BUFG:全局时钟缓冲,让时钟低偏斜地分布到整颗芯片;反馈和输出各用一个
       BUFG clk_fb_bufg (.I(clk_fb_unbuf), .O(clk_fb_buf));
       BUFG clk_50_bufg (.I(clk_50_unbuf), .O(clk_50_buf));
 
       assign clk_sys   = clk_50_buf;
+      // & 按位与:PLL 锁定 并且 KEY3 没按下,系统才退出复位(rst_sys_n=1 表示运行)
       assign rst_sys_n = locked_pll & IO_RST_N;
     endmodule
 
@@ -615,10 +676,13 @@ rtl/system/ibex\_demo\_system.sv 中的参数
 
 SoC 里还定义了枚举来给设备和主设备编号:
 
-    typedef enum int { CoreD, DbgHost } bus_host_e;
-    typedef enum int { Ram, Gpio, Pwm, Uart, Timer, Spi, SimCtrl, DbgDev } bus_device_e;
+    // 语法:typedef enum 类型 { 名字, ... } 类型名;  给常数起名字,从 0 开始依次编号
+    typedef enum int { CoreD, DbgHost } bus_host_e;     // 主设备:CoreD=0, DbgHost=1
+    typedef enum int { Ram, Gpio, Pwm, Uart, Timer, Spi, SimCtrl, DbgDev } bus_device_e;  // Ram=0, Gpio=1 ...
 
-    localparam logic [31:0] GPIO_MASK = ~(GPIO_SIZE-1);   // 4 KiB => 0xFFFFF000
+    // ~ 按位取反。GPIO_SIZE=0x1000(4 KiB)→ SIZE-1=0xFFF → ~ 之后 = 0xFFFFF000
+    localparam logic [31:0] GPIO_MASK = ~(GPIO_SIZE-1);
+    // 用枚举名当数组下标:每个设备一组 base / mask;总线用 (addr & mask) == base 判断选中谁
     assign cfg_device_addr_mask[Gpio] = GPIO_MASK;
 
 两个"主设备":CPU 的数据口(CoreD)和调试器(DbgHost)。八个"从设备"如表所示。
@@ -668,25 +732,28 @@ Ibex 的内存接口(类似简化版 OBI)信号:
 ### 9.1 接口
 
     module gpio #(
+      // parameter int unsigned = 无符号整数参数;可在实例化时覆盖(本板 GpoWidth=8)
       parameter int unsigned GpiWidth  = 8,
       parameter int unsigned GpoWidth  = 16,
       parameter int unsigned AddrWidth = 32,
       parameter int unsigned DataWidth = 32,
-      parameter int unsigned RegAddr   = 12
+      parameter int unsigned RegAddr   = 12     // 寄存器地址位数:4 KiB = 2^12
     ) (
       input  logic clk_i,
       input  logic rst_ni,
 
-      input  logic                 device_req_i,    // 总线侧
-      input  logic [AddrWidth-1:0] device_addr_i,
-      input  logic                 device_we_i,
-      input  logic [3:0]           device_be_i,
-      input  logic [DataWidth-1:0] device_wdata_i,
-      output logic                 device_rvalid_o,
-      output logic [DataWidth-1:0] device_rdata_o,
+      // —— 总线侧(所有外设都是这一组) ——
+      input  logic                 device_req_i,    // 1 = CPU 发起一次访问
+      input  logic [AddrWidth-1:0] device_addr_i,   // 地址;[AddrWidth-1:0] 宽度由参数决定
+      input  logic                 device_we_i,     // 1 = 写,0 = 读
+      input  logic [3:0]           device_be_i,     // 字节使能:4 位,每位管一个字节
+      input  logic [DataWidth-1:0] device_wdata_i,  // 写数据
+      output logic                 device_rvalid_o, // 1 = 响应有效
+      output logic [DataWidth-1:0] device_rdata_o,  // 读数据
 
-      input  logic [GpiWidth-1:0] gp_i,              // 引脚侧
-      output logic [GpoWidth-1:0] gp_o
+      // —— 引脚侧 ——
+      input  logic [GpiWidth-1:0] gp_i,              // 来自按键等
+      output logic [GpoWidth-1:0] gp_o               // 去 LED、排针
     );
 
 端口分两组:**总线侧**(`device_*`,所有外设都一样)和**引脚侧**(`gp_i`/`gp_o`)。写一个新外设,只要照这个总线侧接口来。
@@ -701,7 +768,10 @@ Ibex 的内存接口(类似简化版 OBI)信号:
 
 ### 9.3 地址译码
 
-    assign reg_addr          = device_addr_i[RegAddr-1:0];       // 低 12 位
+    // 读使能与写使能:纯组合逻辑,用 & 把三个条件"相与"
+    // reg_addr == 常量 是比较运算,结果是 1 位真/假
+    // GPIO_OUT_REG[RegAddr-1:0] 对常量取低 12 位,使位宽与 reg_addr 一致
+    assign reg_addr          = device_addr_i[RegAddr-1:0];       // 只看地址低 12 位(4 KiB 内偏移)
     assign gp_o_wr_en        = device_req_i &  device_we_i & (reg_addr == GPIO_OUT_REG[RegAddr-1:0]);
     assign gp_i_rd_en_d      = device_req_i & ~device_we_i & (reg_addr == GPIO_IN_REG[RegAddr-1:0]);
     assign gp_i_dbnc_rd_en_d = device_req_i & ~device_we_i & (reg_addr == GPIO_IN_DBNC_REG[RegAddr-1:0]);
@@ -710,15 +780,17 @@ Ibex 的内存接口(类似简化版 OBI)信号:
 
 ### 9.4 时序块
 
+    // 这里用 always @(posedge ...) 而不是 always_ff,含义相同(老写法)
     always @(posedge clk_i or negedge rst_ni) begin
       if (!rst_ni) begin
+        // 一行多条语句也可以;'0 = 全 0
         gp_i_q <= '0;  gp_o <= '0;  device_rvalid_o <= '0;
         gp_i_rd_en_q <= '0;  gp_i_dbnc_rd_en_q <= '0;
       end else begin
-        gp_i_q <= {gp_i_q[1:0], gp_i};        // 同步器
-        if (gp_o_wr_en) gp_o <= gp_o_d;        // 写 OUT 寄存器
-        device_rvalid_o   <= device_req_i;     // 下一拍返回
-        gp_i_rd_en_q      <= gp_i_rd_en_d;
+        gp_i_q <= {gp_i_q[1:0], gp_i};        // 拼接实现移位:新输入进最低层,旧值逐层上移
+        if (gp_o_wr_en) gp_o <= gp_o_d;        // 只有写使能时才更新 → 否则保持(寄存器的"记忆")
+        device_rvalid_o   <= device_req_i;     // 延迟一拍 = 告诉 CPU "上一拍的请求已完成"
+        gp_i_rd_en_q      <= gp_i_rd_en_d;     // 记住"刚才读的是哪个寄存器",供读数据多路选择
         gp_i_dbnc_rd_en_q <= gp_i_dbnc_rd_en_d;
       end
     end
@@ -754,29 +826,38 @@ C 里一个函数调用,最终就是一条 `sw`,而这条 `sw` 的效果,就是�
 机械按键按下时会抖动,电平在几毫秒内反复跳变。去抖思路:**输入必须稳定保持一段时间,才被接受**。
 
     module debounce #(
-        parameter count_t ClkCount = 500
+        parameter count_t ClkCount = 500   // count_t 是文件开头 typedef 的无符号整型;
+                                           // typedef = 给类型起别名,和 C 一样
     ) (
         input  logic clk_i,
         input  logic rst_ni,
-        input  logic btn_i,
-        output logic btn_o
+        input  logic btn_i,     // 原始按键(可能抖动)
+        output logic btn_o      // 去抖后的按键
     );
+      // 命名约定:_q = 触发器当前值,_d = 触发器下一个值(要存进去的值)
+      // $clog2(ClkCount+1) 位足够表示 0..ClkCount
       logic [$clog2(ClkCount+1)-1:0] cnt_d, cnt_q;
       logic btn_d, btn_q;
 
       assign btn_o = btn_q;
 
+      // begin : p_fsm_reg  冒号后是块的名字(可选,便于调试/波形里区分)
       always_ff @(posedge clk_i or negedge rst_ni) begin : p_fsm_reg
         if (!rst_ni) begin
           cnt_q <= '0;
           btn_q <= '0;
         end else begin
-          cnt_q <= cnt_d;
+          cnt_q <= cnt_d;       // 触发器只负责"存",算什么由下面的 assign 决定
           btn_q <= btn_d;
         end
       end
 
+      // count_t'(x) 是"类型转换"(cast):把 x 转成 count_t,避免位宽比较的歧义
+      // a ? b : c  是条件运算符:a 为真取 b,否则取 c
+      // 计数满 ClkCount → 输出采纳当前输入;否则保持
       assign btn_d = (count_t'(cnt_q) >= ClkCount) ? btn_i : btn_q;
+      // 输入==输出(没变化)或计数已满 → 清零;否则 +1(输入与输出不同,开始计时)
+      // 两个条件之间的 || 是逻辑或
       assign cnt_d = (btn_i == btn_q || count_t'(cnt_q) >= ClkCount) ? '0 : cnt_q + 1;
     endmodule
 
@@ -829,8 +910,13 @@ C 里一个函数调用,最终就是一条 `sw`,而这条 `sw` 的效果,就是�
 
 sw/c/common/dev\_access.h
 
+    // #define 名字(参数) 替换文本 —— C 预处理器宏,编译前原样替换
+    // (volatile uint32_t *)(addr):把整数 addr 强制转换成"指向 volatile 32 位无符号数的指针"
+    // 最外层的 * 解引用:作为左值 = 写该地址;作为右值 = 读该地址
+    // volatile = 告诉编译器"这不是普通内存,每次访问都必须真的发生,不能合并或删除"
     #define DEV_WRITE(addr, val) (*((volatile uint32_t *)(addr)) = val)
     #define DEV_READ(addr, val)  (*((volatile uint32_t *)(addr)))
+    // 例:DEV_WRITE(0x80000000, 3);  → 编译成一条 sw,把 3 写到 GPIO_OUT 寄存器
 
 把整数地址强制转换成"指向 volatile uint32\_t 的指针",然后读写。`volatile` 告诉编译器:**这个内存不是普通内存,每次访问都必须真的发生,不能优化掉或重排**。没有它,编译器可能把连续两次写 LED 合并成一次。
 
@@ -876,29 +962,31 @@ demo\_system.c 里:`putchar` 遇到 `\n` 先发 `\r` 再发 `\n`(终端需要回
 sw/c/demo/smartartix\_hello/main.c
 
     int main(void) {
-      timer_init();
-      timer_enable(25000000);  // 0.5 s at 50 MHz
+      timer_init();            // 安装定时器中断处理函数(见 11.5)
+      timer_enable(25000000);  // 每 25,000,000 个时钟周期中断一次 = 0.5 s @50MHz
 
-      uint64_t last = get_elapsed_time();
-      uint32_t leds = 0x1;
+      uint64_t last = get_elapsed_time();   // uint64_t = 64 位无符号整数(<stdint.h>)
+      uint32_t leds = 0x1;                  // 0x1 = 二进制 01:LED1 亮
 
-      puts("Ibex on Smart Artix\n");
+      puts("Ibex on Smart Artix\n");        // 串口输出(查询方式)
 
-      while (1) {
-        uint64_t now = get_elapsed_time();
-        if (now != last) {
+      while (1) {                           // 嵌入式程序永不退出
+        uint64_t now = get_elapsed_time();  // 中断处理函数每次 +1
+        if (now != last) {                  // 值变了 = 过了 0.5 s
           last = now;
+          // & 0x3 = 只保留低 2 位(KEY1、KEY2);IN_DBNC 是去抖后的输入
           uint32_t keys = read_gpio(GPIO_IN_DBNC) & 0x3;
 
-          // KEY1 held: both LEDs on; otherwise alternate them.
+          // C 的 a ? b : c 条件运算符(与 Verilog 相同):
+          // KEY1 按住 → 0x3(两灯全亮);否则 LED1/LED2 交替(0x1 与 0x2 互换)
           leds = (keys & 0x1) ? 0x3 : (leds == 0x1 ? 0x2 : 0x1);
-          set_outputs(GPIO_OUT, leds);
+          set_outputs(GPIO_OUT, leds);      // 一条 sw 指令:写 0x80000000,gp_o 变化,LED 随之变化
 
-          puts("tick ");  puthex(now);
+          puts("tick ");  puthex(now);      // puthex 把 32 位数打印成 8 位十六进制
           puts(" keys ");  puthex(keys);
           putchar('\n');
         }
-        asm volatile("wfi");
+        asm volatile("wfi");   // 内联汇编:wait-for-interrupt,CPU 休眠到下一个中断
       }
     }
 
@@ -1060,11 +1148,13 @@ Ibex 是 lowRISC 的 32 位 RISC-V 核,2 级流水线(IF + ID/EX),另有写回(W
 
 vendor/lowrisc\_ibex/rtl/ibex\_alu.sv
 
-    // prepare operand a
+    // prepare operand b:{b,1'b0} 是拼接,在最低位补一个 0,得到 33 位
+    // ^ 是按位异或;{33{1'b1}} 是 33 个 1 → 与全 1 异或 = 按位取反(为减法准备)
     assign operand_b_neg = {operand_b_i,1'b0} ^ {33{1'b1}};
     ...
-    // actual adder
+    // $unsigned(x):按无符号数处理;33 位加法由 FPGA 的进位链(CARRY4)实现
     assign adder_result_ext_o = $unsigned(adder_in_a) + $unsigned(adder_in_b);
+    // 结果取 [32:1]:最低位是前面补的"进位技巧位",丢掉
     assign adder_result       = adder_result_ext_o[32:1];
 
 技巧:把操作数各扩展 1 位({x,1'b1} 与 {y,1'b0}),这样一个 33 位加法器就同时能做加法和减法(减法 = 取反 + 1 的进位),比较、等于都复用这个加法器的结果:
