@@ -42,22 +42,9 @@
 
 ### 整个系统一张图
 
-            50 MHz 晶振(Y18)                     KEY1/KEY2 ──┐
-                  │                                         │ (取反)
-            ┌─────▼──────┐                                  ▼
-            │ clkgen     │ clk_sys           ┌──────────── gp_i
-            │ IBUF→PLL→  ├──────────────────►│
-            │ BUFG       │ rst_sys_n         │   ibex_demo_system
-            └────────────┘                   │
-                                             │  ┌────────┐   ┌─────────────────────────┐
-                                             │  │ Ibex   │──►│ 总线 bus(按地址选设备) │
-                                             │  │ CPU    │   └─┬──────┬──────┬──────┬──┘
-                                             │  └───▲────┘     │      │      │      │
-                                             │      │取指      ▼      ▼      ▼      ▼
-                                             │  ┌───┴─────┐  GPIO   UART   Timer   PWM/SPI
-                                             │  │ RAM     │   │      │
-                                             │  │(BRAM)   │   │      └──► UART_TX (P15)
-                                             │  └─────────┘   └──► gp_o ──► LED / 排针
+![Smart Artix 上的 Ibex SoC 整体结构](system-overview.png)
+
+读图方法:左边是时钟/复位;中间是 CPU、RAM 和总线,CPU 的数据口通过总线访问各外设,指令口直连 RAM 的 B 口;右边是外设与板上器件的对应关系(矢量版:[system-overview.svg](system-overview.svg))。
 
 ## 1. 先建立 FPGA 的思维
 

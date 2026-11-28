@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" font-family="'Noto Sans CJK SC','PingFang SC','Microsoft YaHei',sans-serif" font-size="15">
+<defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#333"/></marker>
+<marker id="s" markerWidth="10" markerHeight="8" refX="1" refY="4" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" fill="#333"/></marker>
+<marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#0b5cad"/></marker></defs>
+<rect width="1200" height="700" fill="#fff"/>
+<text x="600" y="30" text-anchor="middle" font-size="22" font-weight="bold">Smart Artix 上的 Ibex SoC 整体结构</text>
+<rect x="150" y="50" width="900" height="635" rx="14" fill="#f7f9fc" stroke="#0b5cad" stroke-width="2.5" stroke-dasharray="8 5"/>
+<text x="165" y="76" fill="#0b5cad" font-weight="bold">FPGA:XC7A50T(top_smartartix.sv)</text>
+<rect x="175" y="100" width="200" height="120" rx="8" fill="#fff3cd" stroke="#b8860b" stroke-width="1.8"/>
+<text x="275" y="126" text-anchor="middle" font-weight="bold">clkgen_smartartix</text>
+<text x="275" y="152" text-anchor="middle" font-size="14">IBUF → PLL → BUFG</text>
+<text x="275" y="176" text-anchor="middle" font-size="14">rst_sys_n = locked &amp; KEY3</text>
+<text x="275" y="200" text-anchor="middle" font-size="13" fill="#555">50 MHz 时钟与复位</text>
+<rect x="410" y="100" width="615" height="560" rx="10" fill="#fff" stroke="#333" stroke-width="2"/>
+<text x="425" y="124" font-weight="bold">ibex_demo_system(SoC)</text>
+<path d="M375,160 L410,160" stroke="#b8860b" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="392" y="150" text-anchor="middle" font-size="11" fill="#b8860b">clk/rst</text>
+<rect x="435" y="150" width="170" height="110" rx="8" fill="#d6ecff" stroke="#0b5cad" stroke-width="2"/>
+<text x="520" y="182" text-anchor="middle" font-weight="bold">Ibex CPU</text>
+<text x="520" y="206" text-anchor="middle" font-size="13">RV32IMC 两级流水线</text>
+<text x="520" y="228" text-anchor="middle" font-size="13">指令口 + 数据口</text>
+<rect x="435" y="520" width="170" height="120" rx="8" fill="#e2f4e2" stroke="#2e7d32" stroke-width="2"/>
+<text x="520" y="550" text-anchor="middle" font-weight="bold">RAM 128 KiB</text>
+<text x="520" y="574" text-anchor="middle" font-size="13">BRAM 双端口 ram_2p</text>
+<text x="520" y="596" text-anchor="middle" font-size="13">0x00100000</text>
+<text x="520" y="618" text-anchor="middle" font-size="13">内含 C 程序(.vmem)</text>
+<rect x="660" y="140" width="46" height="490" rx="6" fill="#eee" stroke="#555" stroke-width="2"/>
+<text transform="translate(689,385) rotate(-90)" text-anchor="middle" font-weight="bold" font-size="14">总线 bus:(addr &amp; mask) == base 选设备</text>
+<path d="M605,185 L660,185" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<text x="632" y="176" text-anchor="middle" font-size="12">数据口</text>
+<path d="M520,260 L520,520" stroke="#0b5cad" stroke-width="3" marker-end="url(#b)"/>
+<text x="532" y="380" fill="#0b5cad" font-size="13">取指令(直连 RAM B 口)</text>
+<path d="M660,580 L605,580" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<text x="632" y="570" text-anchor="middle" font-size="12">A 口</text>
+
+<rect x="760" y="150" width="240" height="80" rx="6" fill="#fde8e8" stroke="#333" stroke-width="1.6"/>
+<text x="880" y="188.0" text-anchor="middle" font-weight="bold">GPIO  0x80000000</text><text x="880" y="208.0" text-anchor="middle" font-size="12.5">OUT / IN / IN_DBNC + 去抖 (gpio.sv)</text>
+<path d="M706,190.0 L760,190.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<rect x="760" y="248" width="240" height="64" rx="6" fill="#fde8e8" stroke="#333" stroke-width="1.6"/>
+<text x="880" y="278.0" text-anchor="middle" font-weight="bold">UART  0x80001000</text><text x="880" y="298.0" text-anchor="middle" font-size="12.5">TX/RX FIFO,115200 8N1 (uart.sv)</text>
+<path d="M706,280.0 L760,280.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<rect x="760" y="330" width="240" height="64" rx="6" fill="#fde8e8" stroke="#333" stroke-width="1.6"/>
+<text x="880" y="360.0" text-anchor="middle" font-weight="bold">Timer  0x80002000</text><text x="880" y="380.0" text-anchor="middle" font-size="12.5">mtime / mtimecmp → 中断</text>
+<path d="M706,362.0 L760,362.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<rect x="760" y="412" width="240" height="56" rx="6" fill="#f0f0f0" stroke="#333" stroke-width="1.6"/>
+<text x="880" y="438.0" text-anchor="middle" font-weight="bold">PWM  0x80003000</text><text x="880" y="458.0" text-anchor="middle" font-size="12.5">(本板未引出)</text>
+<path d="M706,440.0 L760,440.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<rect x="760" y="486" width="240" height="56" rx="6" fill="#f0f0f0" stroke="#333" stroke-width="1.6"/>
+<text x="880" y="512.0" text-anchor="middle" font-weight="bold">SPI  0x80004000</text><text x="880" y="532.0" text-anchor="middle" font-size="12.5">SPI 主机</text>
+<path d="M706,514.0 L760,514.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<rect x="760" y="560" width="240" height="56" rx="6" fill="#f0f0f0" stroke="#333" stroke-width="1.6"/>
+<text x="880" y="586.0" text-anchor="middle" font-weight="bold">Debug / SimCtrl</text><text x="880" y="606.0" text-anchor="middle" font-size="12.5">调试 / 仿真控制(板上未用)</text>
+<path d="M706,588.0 L760,588.0" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<path d="M760,362 L733,362 L733,128 L560,128 L560,150" stroke="#c0392b" stroke-width="2" stroke-dasharray="6 4" fill="none" marker-end="url(#a)"/><text x="740" y="122" font-size="12" fill="#c0392b">irq_timer / uart_irq(中断)</text>
+<rect x="10" y="100" width="130" height="50" rx="6" fill="#fff3cd" stroke="#333" stroke-width="1.6"/><text x="75.0" y="123.0" text-anchor="middle" font-size="14">50 MHz 晶振</text><text x="75.0" y="140.0" text-anchor="middle" font-size="12" fill="#444">Y18</text>
+<rect x="10" y="170" width="130" height="50" rx="6" fill="#fff3cd" stroke="#333" stroke-width="1.6"/><text x="75.0" y="193.0" text-anchor="middle" font-size="14">KEY3 复位</text><text x="75.0" y="210.0" text-anchor="middle" font-size="12" fill="#444">T20(低有效)</text>
+<path d="M140,125 L175,125" stroke="#333" stroke-width="2" marker-end="url(#a)"/><path d="M140,195 L175,195" stroke="#333" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1065" y="146" width="130" height="42" rx="6" fill="#fde8e8" stroke="#333" stroke-width="1.6"/><text x="1130.0" y="165.0" text-anchor="middle" font-size="14">LED1 / LED2</text><text x="1130.0" y="182.0" text-anchor="middle" font-size="12" fill="#444">R17 / P16</text>
+<rect x="1065" y="192" width="130" height="42" rx="6" fill="#fde8e8" stroke="#333" stroke-width="1.6"/><text x="1130.0" y="211.0" text-anchor="middle" font-size="14">排针 GPO_HDR</text><text x="1130.0" y="228.0" text-anchor="middle" font-size="12" fill="#444">B1 A1 C2 B2 E1 D1</text>
+<rect x="1065" y="240" width="130" height="42" rx="6" fill="#fff" stroke="#333" stroke-width="1.6"/><text x="1130.0" y="259.0" text-anchor="middle" font-size="14">KEY1 / KEY2</text><text x="1130.0" y="276.0" text-anchor="middle" font-size="12" fill="#444">E22 / G22</text>
+<path d="M1000,167 L1065,167" stroke="#333" stroke-width="2" marker-end="url(#a)"/><text x="1032" y="160" text-anchor="middle" font-size="11">gp_o[1:0]</text>
+<path d="M1000,213 L1065,213" stroke="#333" stroke-width="2" marker-end="url(#a)"/><text x="1032" y="206" text-anchor="middle" font-size="11">gp_o[7:2]</text>
+<path d="M1065,261 L1000,222" stroke="#333" stroke-width="2" fill="none" marker-end="url(#a)"/>
+<rect x="1065" y="300" width="130" height="50" rx="6" fill="#fff" stroke="#333" stroke-width="1.6"/><text x="1130.0" y="323.0" text-anchor="middle" font-size="14">UART → FTDI</text><text x="1130.0" y="340.0" text-anchor="middle" font-size="12" fill="#444">TX P15 / RX R16</text>
+<path d="M1000,280 L1065,325" stroke="#333" stroke-width="2" marker-start="url(#s)" marker-end="url(#a)"/>
+<rect x="1065" y="486" width="130" height="56" rx="6" fill="#fff" stroke="#333" stroke-width="1.6"/><text x="1130.0" y="512.0" text-anchor="middle" font-size="14">SPI 引脚</text><text x="1130.0" y="529.0" text-anchor="middle" font-size="12" fill="#444">SCK E2 TX D2 RX H2</text>
+<path d="M1000,514 L1065,514" stroke="#333" stroke-width="2" marker-start="url(#s)" marker-end="url(#a)"/>
+<text x="1032" y="252" text-anchor="middle" font-size="11">~KEY → gp_i</text></svg>
