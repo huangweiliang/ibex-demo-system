@@ -19,6 +19,10 @@
 > program the `.bit` (or a `.mcs` for QSPI flash). The program is embedded in the block RAM, so changing
 > the C code means rebuilding the bitstream. Details: [doc/smartartix/README.md](doc/smartartix/README.md) and the
 > [Chinese guide](doc/smartartix/IBEX_SMART_ARTIX_GUIDE.html). The OpenOCD config for this board is untested.
+>
+> **Working example and tools:** the verified Windows package is in [examples/smartartix](examples/smartartix);
+> the RISC-V toolchain and offline FuseSoC wheels are attached to the
+> [smartartix-tools-v1 release](../../releases/tag/smartartix-tools-v1). All code is on `main`.
 
 ![Ibex demo system block diagram](doc/IbexDemoSystemBlockDiagram.png "Ibex demo system block diagram with in the center an Ibex processor connected by a memory bus to the RAM, GPIO, SPI, UART and debug module. Switches, buttons and LEDs are connected to the GPIO. The LCD is driven by SPI. The UART is used for a serial console. Finally, the debug module is used to drive the JTAG.")
 
