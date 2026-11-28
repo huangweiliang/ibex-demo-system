@@ -1,4 +1,6 @@
-# Smart Artix: JTAG on FTDI channel A (ADBUS: TCK/TDI/TDO/TMS)
+# Smart Artix: JTAG on FT2232HL channel A (ADBUS0..3 = TCK/TDI/TDO/TMS), the same
+# chain Vivado uses. The Ibex debug module hangs off it via BSCANE2 (USER3/USER4),
+# so no extra pins are needed. Close Vivado Hardware Manager before using this.
 adapter driver ftdi
 transport select jtag
 
@@ -22,9 +24,10 @@ riscv set_ir dmi 0x23
 
 adapter speed 10000
 
-riscv set_prefer_sba off
-gdb_report_data_abort enable
-gdb_report_register_access_error enable
+riscv set_mem_access sysbus
+gdb breakpoint_override hard
+gdb report_data_abort enable
+gdb report_register_access_error enable
 
 riscv set_reset_timeout_sec 120
 riscv set_command_timeout_sec 120
