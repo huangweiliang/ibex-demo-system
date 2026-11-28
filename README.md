@@ -21,7 +21,7 @@
 > program the `.bit` (or a `.mcs` for QSPI flash). The program is embedded in the block RAM, so changing
 > the C code means rebuilding the bitstream. Details: [doc/smartartix/README.md](doc/smartartix/README.md) and the
 > [Chinese guide](doc/smartartix/IBEX_SMART_ARTIX_GUIDE.html). The OpenOCD config for this board is untested.
-> Beginner Verilog book (Chinese, step by step through this code): [doc/smartartix/book/index.html](doc/smartartix/book/index.html).
+> Beginner Verilog book (Chinese, step by step through this code): [doc/smartartix/book/README.md](doc/smartartix/book/index.html).
 >
 > **Working example and tools:** the verified Windows package is in [examples/smartartix](examples/smartartix);
 > the RISC-V toolchain and offline FuseSoC wheels are attached to the
