@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从 LED 到 RISC-V:Verilog 入门小书(Smart Artix + Ibex)</title>
+<style>
+  :root { --fg:#222; --bg:#fff; --accent:#0b5cad; --code:#f4f6f8; --note:#fff7e0; --tip:#e8f5e9; }
+  body { font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+         color:var(--fg); background:var(--bg); line-height:1.75; margin:0; }
+  .wrap { display:flex; max-width:1200px; margin:0 auto; }
+  nav { position:sticky; top:0; align-self:flex-start; width:290px; height:100vh; overflow:auto;
+        padding:16px; box-sizing:border-box; border-right:1px solid #ddd; font-size:14px; }
+  nav h2 { font-size:16px; margin:0 0 8px; }
+  nav a { display:block; color:var(--accent); text-decoration:none; padding:2px 0; }
+  nav a:hover { text-decoration:underline; }
+  main { flex:1; padding:16px 36px 80px; min-width:0; }
+  h1 { font-size:28px; } h2.ch { border-bottom:2px solid var(--accent); padding-bottom:4px; margin-top:56px; }
+  h3 { margin-top:28px; }
+  pre { background:var(--code); border:1px solid #dde; border-radius:6px; padding:12px; overflow:auto;
+        font-size:13.5px; line-height:1.5; }
+  code { font-family: Consolas, "DejaVu Sans Mono", monospace; background:var(--code); padding:0 3px; border-radius:3px; }
+  pre code { background:none; padding:0; }
+  .note, .tip { border-left:4px solid #e0a800; background:var(--note); padding:8px 14px; margin:14px 0; border-radius:3px; }
+  .tip { border-color:#2e7d32; background:var(--tip); }
+  table { border-collapse:collapse; margin:12px 0; }
+  th, td { border:1px solid #ccc; padding:5px 10px; font-size:14px; }
+  th { background:#eef3f8; }
+  .ex { border:1px dashed #888; padding:8px 14px; border-radius:6px; margin:16px 0; }
+  .src { color:#666; font-size:13px; }
+  @media (max-width: 800px) { .wrap { display:block; } nav { position:static; width:auto; height:auto; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <h2>目录</h2>
+  <a href="#ch0">0. 前言与学习路线</a>
+  <a href="#ch1">1. 先建立 FPGA 的思维</a>
+  <a href="#ch2">2. Verilog 基础语法</a>
+  <a href="#ch3">3. 时序逻辑:第一个闪灯</a>
+  <a href="#ch4">4. 组合逻辑、case、generate、状态机</a>
+  <a href="#ch5">5. 仿真:不用板子也能看波形</a>
+  <a href="#ch6">6. 板级顶层 top_smartartix.sv</a>
+  <a href="#ch7">7. 时钟、PLL 与 XDC 约束</a>
+  <a href="#ch8">8. SoC:地址映射与总线</a>
+  <a href="#ch9">9. GPIO 外设逐行读</a>
+  <a href="#ch10">10. 去抖、UART、Timer</a>
+  <a href="#ch11">11. 软件如何控制硬件(C)</a>
+  <a href="#ch12">12. 启动代码与链接脚本</a>
+  <a href="#ch13">13. 从 C 到 BRAM:程序怎么进 FPGA</a>
+  <a href="#ch14">14. 工具链:FuseSoC / Vivado / 烧写</a>
+  <a href="#ch15">15. 走进 Ibex 核心</a>
+  <a href="#ch16">16. 动手练习</a>
+  <a href="#ch17">附录:速查表、术语、FAQ</a>
+</nav>
+<main>
+
+<h1>从 LED 到 RISC-V:Verilog 入门小书</h1>
+<p>配套硬件:HelloFPGA <b>Smart Artix</b>(XC7A50T-2FGG484I);配套代码:<a href="https://github.com/huangweiliang/ibex-demo-system">huangweiliang/ibex-demo-system</a>(main 分支)。
+本书所有代码引用的都是仓库里真实存在的文件,路径写在每个代码块上方。</p>
+
+<!-- ===================== 0 ===================== -->
+<h2 class="ch" id="ch0">0. 前言与学习路线</h2>
+<p>你的目标:看懂一个能在自己板子上跑起来的小 CPU(Ibex,RISC-V 32 位)系统。已经做到的事:LED 交替闪烁、串口每 0.5 秒打印一行。本书带你从零理解"为什么它能这样工作"。</p>
+<h3>怎样使用本书</h3>
+<ul>
+  <li>第 1–5 章:通用 Verilog 知识,用一个自己写的闪灯模块练手,并学会<b>仿真</b>(没有板子也能验证)。</li>
+  <li>第 6–10 章:读本项目的硬件代码——顶层、时钟、总线、GPIO、UART、Timer。</li>
+  <li>第 11–14 章:软件一侧——C 代码怎样"碰"硬件,程序怎样被放进 FPGA。</li>
+  <li>第 15 章:只看一眼 CPU 核心,知道从哪里下手。第 16 章是练习。</li>
+</ul>
+<div class="tip">建议:每章先通读,再把代码在仓库里打开对照看。练习不要跳过,动手改一次胜过读十遍。</div>
+<h3>整个系统一张图</h3>
+<pre><code>        50 MHz 晶振(Y18)                     KEY1/KEY2 ──┐
+              │                                         │ (取反)
+        ┌─────▼──────┐                                  ▼
+        │ clkgen     │ clk_sys           ┌──────────── gp_i
+        │ IBUF→PLL→  ├──────────────────►│
+        │ BUFG       │ rst_sys_n         │   ibex_demo_system
+        └────────────┘                   │
+                                         │  ┌────────┐   ┌─────────────────────────┐
+                                         │  │ Ibex   │──►│ 总线 bus(按地址选设备) │
+                                         │  │ CPU    │   └─┬──────┬──────┬──────┬──┘
+                                         │  └───▲────┘     │      │      │      │
+                                         │      │取指      ▼      ▼      ▼      ▼
+                                         │  ┌───┴─────┐  GPIO   UART   Timer   PWM/SPI
+                                         │  │ RAM     │   │      │
+                                         │  │(BRAM)   │   │      └──► UART_TX (P15)
+                                         │  └─────────┘   └──► gp_o ──► LED / 排针</code></pre>
+
+<!-- ===================== 1 ===================== -->
+<h2 class="ch" id="ch1">1. 先建立 FPGA 的思维</h2>
+<h3>1.1 软件 vs 硬件</h3>
+<p>写 C 时,代码<b>一行一行顺序执行</b>。写 Verilog 时,你描述的是一堆<b>同时存在、同时工作</b>的电路。每个 <code>module</code> 就像一块芯片,<code>assign</code> 和 <code>always</code> 块像导线和寄存器,通电后它们<b>一直并行工作</b>,没有"执行到哪一行"这回事。</p>
+<table>
+<tr><th></th><th>软件(C)</th><th>硬件(Verilog)</th></tr>
+<tr><td>执行方式</td><td>顺序</td><td>全部并行</td></tr>
+<tr><td>"变量"</td><td>内存里的值</td><td>导线(wire)或寄存器(触发器)</td></tr>
+<tr><td>函数调用</td><td>跳过去执行</td><td>实例化:真的多放一份电路</td></tr>
+<tr><td>循环 for</td><td>重复执行</td><td>(generate)复制多份电路</td></tr>
+<tr><td>时间</td><td>不关心</td><td>以时钟周期为单位</td></tr>
+</table>
+<h3>1.2 FPGA 里有什么积木</h3>
+<ul>
+  <li><b>LUT(查找表)</b>:实现任意组合逻辑,Artix-7 里是 6 输入 LUT。</li>
+  <li><b>FF(触发器)</b>:在时钟上升沿存下 1 bit。所有"记忆"都靠它。</li>
+  <li><b>BRAM</b>:块 RAM,每块 36 Kbit。本项目 CPU 的 128 KiB 内存就是用它做的。</li>
+  <li><b>DSP</b>:乘法器。Ibex 的乘法会用到。</li>
+  <li><b>时钟资源(PLL / BUFG)</b>:产生并分配时钟到全芯片。</li>
+  <li><b>IO(IOB/IBUF/OBUF)</b>:芯片管脚,电平标准如 LVCMOS33。</li>
+</ul>
+<p>XC7A50T 大约有 32,600 个 LUT、65,200 个 FF、75 块 36Kb BRAM。本项目只用其中一小部分。</p>
+<h3>1.3 同步设计:最重要的一条规则</h3>
+<p>绝大多数 FPGA 设计是<b>同步电路</b>:所有触发器共用一个时钟,每个时钟上升沿,"所有触发器同时读入它前面组合逻辑的结果"。</p>
+<pre><code>      ┌────────────┐      ┌────────────┐
+ q ──►│ 组合逻辑   ├─ d ─►│ 触发器 FF  ├── q (下一个时钟沿才变)
+      └────────────┘      └─────▲──────┘
+                                │ clk</code></pre>
+<p>一个周期内,信号从一个 FF 经过组合逻辑传到下一个 FF,必须在 20 ns(50 MHz)内走完,这就是<b>时序约束</b>(第 7 章)要检查的事。</p>
+
+<!-- ===================== 2 ===================== -->
+<h2 class="ch" id="ch2">2. Verilog 基础语法</h2>
+<p>本项目用 SystemVerilog(Verilog 的现代超集,文件后缀 <code>.sv</code>)。下面只讲用得到的部分。</p>
+<h3>2.1 module 与端口</h3>
+<p class="src">取自 rtl/fpga/top_smartartix.sv(开头)</p>
+<script type="text/x-code">
+module top_smartartix #(
+  parameter SRAMInitFile = ""
+) (
+  input        IO_CLK,    // 50 MHz oscillator
+  input        IO_RST_N,  // KEY3, active low
+  input  [1:0] KEY,       // KEY1, KEY2 (active low)
+  output [1:0] LED,       // LED1, LED2 (active high)
+  ...
+);
+  ...
+endmodule
+</script>
+<ul>
+  <li><code>module 名字 #(参数) (端口);</code> … <code>endmodule</code>:一块"电路"的定义。</li>
+  <li><code>input / output</code>:方向。<code>[1:0]</code> 表示 2 位宽的总线,下标 1 是最高位。</li>
+  <li><code>parameter</code>:编译期常量,使用者可以改(相当于 C++ 模板参数)。</li>
+  <li>名字后缀习惯:<code>_i</code> 输入、<code>_o</code> 输出、<code>_n</code>/<code>_ni</code> 低电平有效、<code>_q</code> 触发器输出、<code>_d</code> 触发器输入(下一个值)。lowRISC 风格全项目统一。</li>
+</ul>
+<h3>2.2 信号类型:wire / logic</h3>
+<p>传统 Verilog 用 <code>wire</code>(导线)和 <code>reg</code>(在 always 里赋值的变量)。SystemVerilog 统一用 <code>logic</code>,既可以接导线也可以做触发器,是否变成触发器取决于<b>怎么赋值</b>(见第 3 章),不取决于类型名。</p>
+<script type="text/x-code">
+logic        a;          // 1 bit
+logic [7:0]  gp_o;       // 8 bit,gp_o[7] 是最高位
+logic [2:0][7:0] gp_i_q; // 二维:3 个 8 bit 的"层"(gpio.sv 里用于同步器)
+</script>
+<h3>2.3 数字字面量</h3>
+<table>
+<tr><th>写法</th><th>含义</th></tr>
+<tr><td><code>8'hFF</code></td><td>8 位,十六进制 FF</td></tr>
+<tr><td><code>4'b1010</code></td><td>4 位二进制</td></tr>
+<tr><td><code>1'b0</code></td><td>1 位 0</td></tr>
+<tr><td><code>'0</code></td><td>全 0,宽度自动匹配(很常用)</td></tr>
+<tr><td><code>32'h8000_1000</code></td><td>下划线仅为可读</td></tr>
+</table>
+<h3>2.4 assign:连线</h3>
+<p class="src">取自 top_smartartix.sv</p>
+<script type="text/x-code">
+assign LED     = gp_o[1:0];   // 取低 2 位送给 LED
+assign GPO_HDR = gp_o[7:2];   // 取高 6 位送给排针
+</script>
+<p><code>assign</code> 是<b>持续赋值</b>:等号右边一变,左边立刻跟着变。它就是一根导线(加上可能的逻辑门)。</p>
+<h3>2.5 位选择与拼接</h3>
+<script type="text/x-code">
+gp_o[1:0]          // 取第 1、0 位(切片)
+gp_o[3]            // 取单个位
+{6'b0, ~KEY}       // 拼接:6 个 0 放高位,~KEY(2 位)放低位 => 8 位
+{gp_i_q[1:0], gp_i}// 移位寄存器:把旧值往高层挪,新值进最低层
+{{24{1'b0}}, x}    // {N{...}} 重复 N 次;这里是补 24 个 0 做零扩展
+</script>
+<h3>2.6 运算符</h3>
+<table>
+<tr><th>类别</th><th>运算符</th><th>说明</th></tr>
+<tr><td>按位</td><td><code>~ &amp; | ^</code></td><td>逐位取反/与/或/异或</td></tr>
+<tr><td>逻辑</td><td><code>! &amp;&amp; ||</code></td><td>结果是 1 位真假</td></tr>
+<tr><td>比较</td><td><code>== != &lt; &gt;= </code></td><td>结果 1 位</td></tr>
+<tr><td>算术</td><td><code>+ - *</code></td><td><code>+</code> 会综合成加法器(进位链)</td></tr>
+<tr><td>条件</td><td><code>c ? a : b</code></td><td>多路选择器 MUX</td></tr>
+<tr><td>归约</td><td><code>|x</code> <code>&amp;x</code></td><td>把一个向量所有位 OR/AND 成 1 位</td></tr>
+</table>
+<h3>2.7 实例化:把模块放进模块</h3>
+<p class="src">取自 top_smartartix.sv</p>
+<script type="text/x-code">
+ibex_demo_system #(
+  .GpiWidth     ( 8            ),   // 覆盖参数
+  .GpoWidth     ( 8            ),
+  .SRAMInitFile ( SRAMInitFile )
+) u_ibex_demo_system (              // 实例名,习惯以 u_ 开头
+  .clk_sys_i (clk_sys),             // .端口名(外部信号)
+  .gp_i      ({6'b0, ~KEY}),
+  .pwm_o     (),                    // 空括号:输出不使用
+  ...
+);
+</script>
+<div class="note">最容易错的地方:端口按名字连接 <code>.端口(信号)</code>,不是按顺序。简写 <code>.IO_CLK,</code> 等价于 <code>.IO_CLK(IO_CLK)</code>(clkgen 实例里就用了)。</div>
+<div class="ex"><b>练习 2</b>:<code>{6'b0, ~KEY}</code> 里,如果 KEY=2'b10(KEY2 没按、KEY1 按下?注意 KEY 低有效,2'b10 表示 KEY2 松开、KEY1 按下),结果是多少?(答案:8'b0000_0001。)</div>
+
+<!-- ===================== 3 ===================== -->
+<h2 class="ch" id="ch3">3. 时序逻辑:第一个闪灯</h2>
+<h3>3.1 always_ff:描述触发器</h3>
+<script type="text/x-code">
+always_ff @(posedge clk_i or negedge rst_ni) begin
+  if (!rst_ni) begin
+    q <= '0;          // 复位值
+  end else begin
+    q <= d;           // 每个时钟上升沿:q 取走 d
+  end
+end
+</script>
+<ul>
+  <li><code>@(posedge clk_i ...)</code>:敏感列表——"时钟上升沿触发"。</li>
+  <li><code>or negedge rst_ni</code>:加上这一句就是<b>异步复位</b>(复位一拉低立即清零,不等时钟)。本项目大量使用。不写则是同步复位。</li>
+  <li><code>&lt;=</code> 叫<b>非阻塞赋值</b>。<b>规则:触发器一律用 <code>&lt;=</code></b>。含义:右边的值在时钟沿之前采样,所有触发器"同时"更新,这才符合真实硬件行为。</li>
+</ul>
+<div class="note"><b>阻塞 <code>=</code> vs 非阻塞 <code>&lt;=</code></b>:<br>
+时序块里用 <code>&lt;=</code>;组合块(<code>always_comb</code>、<code>assign</code>)里用 <code>=</code>。不要混用。混用是新手最常见的 bug 来源。</div>
+<h3>3.2 例子:0.5 秒翻转一次的 LED</h3>
+<p class="src">本书自带 book/code/blink.sv(已用 Verilator 仿真验证)</p>
+<script type="text/x-code">
+module blink #(
+  parameter int unsigned ClkHz = 50_000_000
+) (
+  input  logic clk_i,
+  input  logic rst_ni,   // active low
+  output logic led_o
+);
+  localparam int unsigned HalfPeriod = ClkHz / 2;  // clock cycles in 0.5 s
+
+  logic [$clog2(HalfPeriod)-1:0] cnt_q;
+  logic                          led_q;
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      cnt_q <= '0;
+      led_q <= 1'b0;
+    end else if (cnt_q == HalfPeriod - 1) begin
+      cnt_q <= '0;
+      led_q <= ~led_q;
+    end else begin
+      cnt_q <= cnt_q + 1'b1;
+    end
+  end
+
+  assign led_o = led_q;
+endmodule
+</script>
+<p>逐行理解:</p>
+<ol>
+  <li><code>$clog2(N)</code>:向上取整的 log2,算出表示 0..N-1 所需位数。25,000,000 → 25 位。</li>
+  <li>计数器 <code>cnt_q</code> 每个周期 +1,数满 25,000,000 个周期(=0.5 秒@50MHz)就清零,同时 <code>led_q</code> 翻转。</li>
+  <li>复位时全部清零。<code>IO_RST_N</code> 接 KEY3,按下为低,所以按 KEY3 灯会复位。</li>
+</ol>
+<h3>3.3 板级顶层与约束</h3>
+<p class="src">book/code/blink_top.sv 和 blink_smartartix.xdc</p>
+<script type="text/x-code">
+module blink_top (
+  input        IO_CLK,    // 50 MHz, pin Y18
+  input        IO_RST_N,  // KEY3, pin T20
+  output [1:0] LED
+);
+  logic led;
+
+  blink #(.ClkHz(50_000_000)) u_blink (
+    .clk_i (IO_CLK),
+    .rst_ni(IO_RST_N),
+    .led_o (led)
+  );
+
+  assign LED = {~led, led};  // LED2 is the opposite of LED1
+endmodule
+</script>
+<p>在 Vivado 中新建 RTL 工程(器件 <code>xc7a50tfgg484-2</code>),加入 <code>blink.sv</code>、<code>blink_top.sv</code> 和 <code>blink_smartartix.xdc</code>,顶层选 <code>blink_top</code>,Generate Bitstream 并下载,即可看到两颗 LED 交替闪烁。这个小实验强烈建议先做,体会"Verilog → 灯亮"的完整流程。</p>
+<div class="note">板子上其他线路已在 Ibex 工程验证:LED1=R17、LED2=P16(高电平点亮),时钟 Y18,复位 KEY3=T20。blink_smartartix.xdc 用的就是这些引脚。</div>
+<h3>3.4 例子 2:同步器(gpio.sv 里的一行)</h3>
+<p>外部按键是<b>异步信号</b>(跟你的时钟没关系)。直接使用可能让触发器进入亚稳态。标准做法:连续打 2~3 拍:</p>
+<script type="text/x-code">
+logic [2:0][GpiWidth-1:0] gp_i_q;
+...
+gp_i_q <= {gp_i_q[1:0], gp_i};   // 每拍整体左移一层
+...  // 之后只使用 gp_i_q[2]
+</script>
+<p>这是一个三级移位寄存器,<code>gp_i</code> 进到 <code>gp_i_q[0]</code>,下一拍到 <code>[1]</code>,再下一拍到 <code>[2]</code>。使用最后一级,亚稳态在前两级就衰减掉。</p>
+<div class="ex"><b>练习 3</b>:把 blink 改成 1 Hz 翻转(亮 1 秒灭 1 秒)只需改什么?(答:<code>HalfPeriod</code> 的计算,把 <code>ClkHz/2</code> 改成 <code>ClkHz</code>。)再想想:让 LED2 比 LED1 快 4 倍,需要几个计数器?</div>
+
+<!-- ===================== 4 ===================== -->
+<h2 class="ch" id="ch4">4. 组合逻辑、case、generate、状态机</h2>
+<h3>4.1 always_comb</h3>
+<p>组合逻辑:输出只由当前输入决定,没有记忆。<code>always_comb</code> 内用阻塞赋值 <code>=</code>,而且<b>每个分支都要给输出赋值</b>,否则综合出锁存器(latch,通常是 bug)。常见写法:在块开头先给默认值。</p>
+<p class="src">取自 rtl/system/gpio.sv:读数据选择</p>
+<script type="text/x-code">
+always_comb begin
+  if (gp_i_dbnc_rd_en_q)
+    device_rdata_o = {{(DataWidth - GpiWidth){1'b0}}, gp_i_dbnc};
+  else if (gp_i_rd_en_q)
+    device_rdata_o = {{(DataWidth - GpiWidth){1'b0}}, gp_i_q[2]};
+  else
+    device_rdata_o = {{(DataWidth - GpoWidth){1'b0}}, gp_o};
+end
+</script>
+<p>意思:CPU 读 GPIO 时,根据上一拍读的是哪个寄存器,选去抖后的输入、原始输入或当前输出,并零扩展到 32 位。这就是一个优先级多路选择器。</p>
+<h3>4.2 状态机(FSM):UART 发送</h3>
+<p>状态机 = "状态寄存器 + 下一状态的组合逻辑"。标准写法是<b>两段式</b>:一个 <code>always_ff</code> 保存 <code>state_q</code>,一个 <code>always_comb</code> 根据 <code>state_q</code> 算 <code>state_d</code>(下一个状态)。</p>
+<p class="src">取自 rtl/system/uart.sv(发送部分,节选)</p>
+<script type="text/x-code">
+// 时序部分:每个"波特节拍"才更新一次
+always_ff @(posedge clk_i or negedge rst_ni) begin
+  if (!rst_ni) begin
+    tx_state_q        <= IDLE;
+    tx_bit_counter_q  <= '0;
+    tx_current_byte_q <= '0;
+  end else if (tx_baud_tick) begin
+    tx_state_q        <= tx_state_d;
+    tx_bit_counter_q  <= tx_bit_counter_d;
+    tx_current_byte_q <= tx_current_byte_d;
+  end
+end
+
+// 组合部分
+always_comb begin
+  uart_tx_o         = 1'b0;
+  tx_bit_counter_d  = tx_bit_counter_q;   // 默认保持不变
+  tx_current_byte_d = tx_current_byte_q;
+  tx_next_byte      = 1'b0;
+  tx_state_d        = tx_state_q;
+
+  case (tx_state_q)
+    IDLE: begin
+      uart_tx_o = 1'b1;                    // 线路空闲为高
+      if (tx_fifo_rvalid) tx_state_d = START;
+    end
+    START: begin
+      uart_tx_o         = 1'b0;            // 起始位 = 低
+      tx_state_d        = PROC;
+      tx_bit_counter_d  = 3'd0;
+      tx_current_byte_d = tx_fifo_rdata;   // 从 FIFO 取一个字节
+      tx_next_byte      = 1'b1;
+    end
+    PROC: begin
+      uart_tx_o = tx_current_byte_q[0];    // 先发最低位 LSB
+      tx_current_byte_d = {1'b0, tx_current_byte_q[7:1]};  // 右移
+      if (tx_bit_counter_q == 3'd7) tx_state_d = STOP;
+      else tx_bit_counter_d = tx_bit_counter_q + 3'd1;
+    end
+    STOP: begin
+      uart_tx_o = 1'b1;                    // 停止位 = 高
+      if (tx_fifo_rvalid) tx_state_d = START;
+      else                tx_state_d = IDLE;
+    end
+  endcase
+end
+</script>
+<pre><code>        FIFO 有数据             8 位发完
+ IDLE ───────────► START ───► PROC ───────────► STOP ──┐
+  ▲                  ▲                            │    │ FIFO 还有数据
+  └──────────────────┼────────────────────────────┘    │
+                     └─────────────────────────────────┘
+ 线路: 1 1 1 1   0(起始) d0 d1 d2 d3 d4 d5 d6 d7   1(停止)</code></pre>
+<p>这就是 8N1 串口格式:8 个数据位、无校验、1 个停止位。你的终端设成 115200 8N1 就能看到字符。</p>
+<h3>4.3 generate:复制硬件</h3>
+<p class="src">取自 gpio.sv:为每一位输入实例化一个去抖器</p>
+<script type="text/x-code">
+for (genvar i = 0; i < GpiWidth; i++) begin : gen_debounce
+  debounce #(.ClkCount(500)) dbnc (
+    .clk_i,
+    .rst_ni,
+    .btn_i(gp_i_q[2][i]),
+    .btn_o(gp_i_dbnc[i])
+  );
+end
+</script>
+<p>注意这个 <code>for</code> 不是"运行时循环",而是在<b>编译时</b>展开:GpiWidth=8 就生成 8 个 debounce 电路。<code>genvar</code> 是编译期变量。</p>
+<h3>4.4 字节使能(byte enable)</h3>
+<p>CPU 写 32 位总线时可以只写其中某些字节(例如 <code>sb</code> 指令只写 1 字节)。<code>device_be_i[3:0]</code> 每一位对应一个字节。gpio.sv 用 generate 为每个字节生成一个选择:</p>
+<script type="text/x-code">
+for (genvar i_byte = 0; i_byte < 4; ++i_byte) begin : gen_gp_o_d;
+  if (i_byte * 8 < GpoWidth) begin : gen_gp_o_d_inner
+    localparam int gpo_byte_end = (i_byte + 1) * 8 <= GpoWidth ? (i_byte + 1) * 8 : GpoWidth;
+    assign gp_o_d[gpo_byte_end - 1 : i_byte * 8] =
+      device_be_i[i_byte] ? device_wdata_i[gpo_byte_end - 1 : i_byte * 8]
+                          : gp_o[gpo_byte_end - 1 : i_byte * 8];
+    ...
+</script>
+<p>意思:该字节被使能,就取新数据;否则保持旧值。本板 GpoWidth=8,只有第 0 个字节有效。</p>
+<div class="ex"><b>练习 4</b>:在纸上画出 <code>y = s ? a : b</code>(4 位)对应的电路。再想想:如果 <code>always_comb</code> 里 if 缺少 else 分支会怎样?(答:综合器会推断出锁存器。)</div>
+
+<!-- ===================== 5 ===================== -->
+<h2 class="ch" id="ch5">5. 仿真:不用板子也能看波形</h2>
+<p>Vivado 综合一次要几分钟,仿真只要几秒。设计过程中 90% 的 bug 应该在仿真里找到。</p>
+<h3>5.1 testbench</h3>
+<p class="src">book/code/blink_tb.sv</p>
+<script type="text/x-code">
+// Testbench for blink.sv. ClkHz = 20 so the LED toggles every 10 clock cycles.
+module blink_tb;
+  logic clk = 0;
+  logic rst_n = 0;
+  logic led;
+
+  blink #(.ClkHz(20)) dut (.clk_i(clk), .rst_ni(rst_n), .led_o(led));
+
+  always #5 clk = ~clk;  // 10 time units per clock period
+
+  initial begin
+    #22 rst_n = 1;       // release reset
+    #400 $finish;
+  end
+
+  always @(led) $display("t=%0t  led=%b", $time, led);
+endmodule
+</script>
+<ul>
+  <li>testbench 没有端口,它是"试验台",里面放被测设计(DUT)并产生激励。</li>
+  <li><code>#5</code> 表示延时 5 个时间单位(<b>只能用于仿真,不能综合</b>)。</li>
+  <li><code>initial</code> 块只在仿真开始时执行一次,用来设置初值、释放复位。</li>
+  <li><code>$display</code>、<code>$finish</code> 是仿真系统任务。</li>
+</ul>
+<h3>5.2 运行(Verilator,Linux/Mac 均可)</h3>
+<pre><code>cd doc/smartartix/book/code
+verilator --binary --timing --Wno-fatal -Wno-WIDTH -Wno-DECLFILENAME \
+          --top-module blink_tb blink.sv blink_tb.sv
+./obj_dir/Vblink_tb</code></pre>
+<p>我实际运行的输出:</p>
+<pre><code>t=0  led=0
+t=115  led=1
+t=215  led=0
+t=315  led=1
+t=415  led=0</code></pre>
+<p>每 100 个时间单位(=10 个时钟周期)翻转一次,与预期一致。</p>
+<div class="tip">Windows + Vivado 2018.3 里也能直接仿真:Add Sources → Add or Create Simulation Sources 加入 blink_tb.sv,点 Run Simulation,波形窗口里能看到 clk、cnt_q、led。这是了解 Vivado 仿真器(xsim)的好机会。</div>
+<div class="ex"><b>练习 5</b>:给 blink_tb 加一个检查:复位释放后的第一次翻转时间必须在 t=100..130 之间,否则 <code>$error</code>。</div>
+
+<!-- ===================== 6 ===================== -->
+<h2 class="ch" id="ch6">6. 板级顶层 top_smartartix.sv</h2>
+<p>顶层模块的职责:把"通用 SoC"与"这块板子"粘在一起。这是你移植工作的核心,也是读代码的最佳起点。</p>
+<p class="src">rtl/fpga/top_smartartix.sv(节选,第 1–60 行)</p>
+<script type="text/x-code">
+module top_smartartix #(
+  parameter SRAMInitFile = ""
+) (
+  input        IO_CLK,    // 50 MHz oscillator
+  input        IO_RST_N,  // KEY3, active low
+  input  [1:0] KEY,       // KEY1, KEY2 (active low)
+  output [1:0] LED,       // LED1, LED2 (active high)
+  output [5:0] GPO_HDR,   // spare outputs on the Bank 35 header
+  input        UART_RX,
+  output       UART_TX,
+  input        SPI_RX,
+  output       SPI_TX,
+  output       SPI_SCK
+);
+
+  logic clk_sys, rst_sys_n;
+  logic [7:0] gp_o;
+
+  ibex_demo_system #(
+    .GpiWidth     ( 8            ),
+    .GpoWidth     ( 8            ),
+    .PwmWidth     ( 12           ),
+    .SRAMInitFile ( SRAMInitFile )
+  ) u_ibex_demo_system (
+    .clk_sys_i (clk_sys),
+    .rst_sys_ni(rst_sys_n),
+    .gp_i      ({6'b0, ~KEY}),  // inverted so a pressed key reads 1
+    .uart_rx_i (UART_RX),
+
+    .gp_o     (gp_o),
+    .pwm_o    (),
+    .uart_tx_o(UART_TX),
+
+    .spi_rx_i (SPI_RX),
+    .spi_tx_o (SPI_TX),
+    .spi_sck_o(SPI_SCK),
+
+    .trst_ni(1'b1),   // JTAG 未使用,接常量
+    .tms_i  (1'b0),
+    .tck_i  (1'b0),
+    .td_i   (1'b0),
+    .td_o   ()
+  );
+
+  assign LED     = gp_o[1:0];
+  assign GPO_HDR = gp_o[7:2];
+
+  clkgen_smartartix clkgen (
+    .IO_CLK, .IO_RST_N, .clk_sys, .rst_sys_n
+  );
+endmodule
+</script>
+<h3>逐点解读</h3>
+<ol>
+  <li><b>端口名</b>必须与 XDC 里的 <code>get_ports</code> 名字一致(第 7 章)。</li>
+  <li><b>KEY 取反</b>:板上按键按下为低电平。<code>~KEY</code> 让软件读到"1 = 按下",更直观。</li>
+  <li><b>gp_o 分配</b>:SoC 有 8 位通用输出。bit0/bit1 → LED1/LED2,bit2..7 → 排针 B1 A1 C2 B2 E1 D1。想多接个 LED?把它接到某个排针引脚,软件写对应位即可。</li>
+  <li><b>pwm_o 悬空</b>:<code>.pwm_o()</code>。SoC 支持 PWM 但本板暂不引出。</li>
+  <li><b>JTAG 绑死</b>:原项目用 JTAG 调试 CPU;这里为让最小版本通过,先绑成常量,程序只能靠重烧 bitstream 更新(第 14 章)。</li>
+  <li><b>clkgen_smartartix</b> 产生系统时钟与复位。</li>
+</ol>
+<div class="tip">这里的 <code>rst_sys_n = locked_pll &amp; IO_RST_N</code> 很实用:PLL 没锁定时系统保持复位;锁定后,只要 KEY3 没按就运行。</div>
+<div class="ex"><b>练习 6</b>:把 <code>.gp_i({6'b0, ~KEY})</code> 改成 <code>.gp_i({6'b0, KEY})</code>,烧写后在串口里看 "keys" 的值,不按键时会是多少?(答:03,因为未按时 KEY 为 1。)</div>
+
+<!-- ===================== 7 ===================== -->
+<h2 class="ch" id="ch7">7. 时钟、PLL 与 XDC 约束</h2>
+<h3>7.1 时钟生成模块</h3>
+<p class="src">top_smartartix.sv 后半部分</p>
+<script type="text/x-code">
+module clkgen_smartartix (
+  input  IO_CLK,
+  input  IO_RST_N,
+  output clk_sys,
+  output rst_sys_n
+);
+  logic locked_pll;
+  logic io_clk_buf;
+  logic clk_50_buf, clk_50_unbuf;
+  logic clk_fb_buf, clk_fb_unbuf;
+
+  IBUF io_clk_ibuf (.I(IO_CLK), .O(io_clk_buf));
+
+  PLLE2_ADV #(
+    .BANDWIDTH("OPTIMIZED"), .COMPENSATION("ZHOLD"), .STARTUP_WAIT("FALSE"),
+    .DIVCLK_DIVIDE(1), .CLKFBOUT_MULT(24), .CLKOUT0_DIVIDE(24),
+    .CLKIN1_PERIOD(20.000), ...
+  ) pll ( .CLKIN1(io_clk_buf), .CLKFBIN(clk_fb_buf), .CLKFBOUT(clk_fb_unbuf),
+          .CLKOUT0(clk_50_unbuf), .LOCKED(locked_pll), ... );
+
+  BUFG clk_fb_bufg (.I(clk_fb_unbuf), .O(clk_fb_buf));
+  BUFG clk_50_bufg (.I(clk_50_unbuf), .O(clk_50_buf));
+
+  assign clk_sys   = clk_50_buf;
+  assign rst_sys_n = locked_pll & IO_RST_N;
+endmodule
+</script>
+<p>这里的 <code>IBUF</code>、<code>PLLE2_ADV</code>、<code>BUFG</code> 不是你写的模块,而是<b>Xilinx 原语(primitive)</b>,代表芯片里真实存在的硬件单元。Vivado 看到名字就直接映射。</p>
+<table>
+<tr><th>原语</th><th>作用</th></tr>
+<tr><td>IBUF</td><td>输入缓冲,把管脚信号送入芯片内部</td></tr>
+<tr><td>PLLE2_ADV</td><td>锁相环。VCO = 50 MHz × 24 = 1200 MHz;输出 = 1200 / 24 = 50 MHz(Artix-7 -2 速度级 VCO 范围 600–1200 MHz)</td></tr>
+<tr><td>BUFG</td><td>全局时钟缓冲,把时钟分配到全芯片低偏斜时钟网络</td></tr>
+</table>
+<p>为什么 50 MHz 进、50 MHz 出还要 PLL?一是学会它的用法;二是以后想改成 25 / 75 / 100 MHz,只要改 <code>CLKOUT0_DIVIDE</code>(<code>CLKOUT0 = 1200 / DIVIDE</code>)。如果改了频率,记得同步改 <code>ibex_demo_system</code> 的 <code>ClockFrequency</code>(决定 UART 波特率分频)以及 XDC 的时钟周期。</p>
+<h3>7.2 XDC 约束</h3>
+<p class="src">data/pins_smartartix.xdc(节选)</p>
+<script type="text/x-code">
+set_property -dict { PACKAGE_PIN Y18 IOSTANDARD LVCMOS33 } [get_ports { IO_CLK }]
+create_clock -add -name sys_clk_pin -period 20.00 -waveform {0 10} [get_ports { IO_CLK }]
+set_property -dict { PACKAGE_PIN T20 IOSTANDARD LVCMOS33 } [get_ports { IO_RST_N }]
+set_property -dict { PACKAGE_PIN R17 IOSTANDARD LVCMOS33 } [get_ports { LED[0] }]
+set_property -dict { PACKAGE_PIN P16 IOSTANDARD LVCMOS33 } [get_ports { LED[1] }]
+</script>
+<ul>
+  <li><b>PACKAGE_PIN</b>:顶层端口对应芯片哪个脚。来自原理图(Schematic_Smart_Artix_260307.pdf)。</li>
+  <li><b>IOSTANDARD</b>:电平标准。本板相关 Bank 为 3.3V,用 LVCMOS33。</li>
+  <li><b>create_clock</b>:告诉时序分析:此端口是 20 ns(50 MHz)时钟。没有这句,Vivado 不会检查你的时序!</li>
+  <li><b>CFGBVS / CONFIG_VOLTAGE</b>:配置 Bank 电压声明。</li>
+  <li>文件末尾还有 3 条 QSPI 配置属性,让 bitstream 能从 W25Q128 Flash 以 x4 方式启动(第 14 章)。</li>
+</ul>
+<h3>7.3 本板引脚一览</h3>
+<table>
+<tr><th>信号</th><th>引脚</th><th>说明</th></tr>
+<tr><td>IO_CLK</td><td>Y18</td><td>50 MHz</td></tr>
+<tr><td>IO_RST_N</td><td>T20</td><td>KEY3,低有效</td></tr>
+<tr><td>KEY[0] / KEY[1]</td><td>E22 / G22</td><td>KEY1 / KEY2,低有效</td></tr>
+<tr><td>LED[0] / LED[1]</td><td>R17 / P16</td><td>LED1 / LED2,高有效</td></tr>
+<tr><td>UART_TX / UART_RX</td><td>P15 / R16</td><td>经 FTDI 转 USB,115200 8N1(FPGA 端的 TX 是 P15)</td></tr>
+<tr><td>GPO_HDR[5:0]</td><td>B1 A1 C2 B2 E1 D1</td><td>排针</td></tr>
+<tr><td>SPI SCK / TX / RX</td><td>E2 / D2 / H2</td><td>SPI 外设</td></tr>
+</table>
+<div class="ex"><b>练习 7</b>:把 clkgen 的 <code>CLKOUT0_DIVIDE</code> 从 24 改成 12(得到 100 MHz),同时把 <code>ibex_demo_system</code> 的 ClockFrequency 改成 100_000_000。预期:仍然是 0.5 s 一个 tick 吗?不是!因为 main.c 里 <code>timer_enable(25000000)</code> 数的是时钟周期。想想要改成多少。(答:50,000,000;并且要关注 100 MHz 时序是否通过,Ibex 在 Artix-7 上通常接近 80–100 MHz,可能失败。)</div>
+
+<!-- ===================== 8 ===================== -->
+<h2 class="ch" id="ch8">8. SoC:地址映射与总线</h2>
+<h3>8.1 核心思想:内存映射 I/O(MMIO)</h3>
+<p>CPU 只会做两件事:<b>读地址、写地址</b>。外设(GPIO、UART……)被"贴"在某些地址上。CPU 写 <code>0x80000000</code>,硬件把这次写操作路由到 GPIO 模块的输出寄存器——这就是 C 里 <code>*(volatile uint32_t*)0x80000000 = 3;</code> 能点亮 LED 的全部原理。</p>
+<h3>8.2 本项目的地址映射</h3>
+<p class="src">rtl/system/ibex_demo_system.sv 中的参数</p>
+<table>
+<tr><th>设备</th><th>基地址</th><th>大小</th><th>作用</th></tr>
+<tr><td>RAM</td><td><code>0x0010_0000</code></td><td>128 KiB</td><td>程序+数据(BRAM)</td></tr>
+<tr><td>GPIO</td><td><code>0x8000_0000</code></td><td>4 KiB</td><td>LED/按键/排针</td></tr>
+<tr><td>UART</td><td><code>0x8000_1000</code></td><td>4 KiB</td><td>串口</td></tr>
+<tr><td>Timer</td><td><code>0x8000_2000</code></td><td>4 KiB</td><td>64 位 mtime/mtimecmp</td></tr>
+<tr><td>PWM</td><td><code>0x8000_3000</code></td><td>4 KiB</td><td>PWM</td></tr>
+<tr><td>SPI</td><td><code>0x8000_4000</code></td><td>1 KiB</td><td>SPI 主机</td></tr>
+<tr><td>SimCtrl</td><td><code>0x0002_0000</code></td><td>1 KiB</td><td>仿真控制(板上无用)</td></tr>
+<tr><td>Debug</td><td><code>0x1a11_0000</code></td><td>64 KiB</td><td>调试模块 / debug ROM</td></tr>
+</table>
+<h3>8.3 总线如何选择设备</h3>
+<p>总线(<code>vendor/lowrisc_ibex/shared/rtl/bus.sv</code>)对每个设备有一个 <b>基地址 base</b> 和 <b>掩码 mask</b>。判断规则:</p>
+<pre><code>地址属于设备 i  ⇔  (addr & mask_i) == base_i</code></pre>
+<p>例:GPIO base=0x80000000,mask=0xFFFFF000(4 KiB)。地址 0x80000008 &amp; 0xFFFFF000 = 0x80000000 ✓,选中 GPIO;<b>低 12 位 <code>0x008</code> 被交给 GPIO 模块自己解码</b>——这就是寄存器偏移(<code>GPIO_IN_DBNC_REG = 0x8</code>)。</p>
+<p>SoC 里还定义了枚举来给设备和主设备编号:</p>
+<script type="text/x-code">
+typedef enum int { CoreD, DbgHost } bus_host_e;
+typedef enum int { Ram, Gpio, Pwm, Uart, Timer, Spi, SimCtrl, DbgDev } bus_device_e;
+
+localparam logic [31:0] GPIO_MASK = ~(GPIO_SIZE-1);   // 4 KiB => 0xFFFFF000
+assign cfg_device_addr_mask[Gpio] = GPIO_MASK;
+</script>
+<p>两个"主设备":CPU 的数据口(CoreD)和调试器(DbgHost)。八个"从设备"如表所示。</p>
+<h3>8.4 取指与取数是分开的</h3>
+<p>Ibex 有两个口:<b>指令口</b>(取指令)和<b>数据口</b>(load/store)。本 SoC 里,数据口走总线,<b>指令口直接连到 RAM 的 B 口</b>(或 debug ROM)。因此 RAM 用<b>双端口</b>实现(<code>ram_2p</code>):A 口给数据,B 口给指令,取指不会和读写数据抢总线。</p>
+<h3>8.5 请求/响应握手</h3>
+<p>Ibex 的内存接口(类似简化版 OBI)信号:</p>
+<table>
+<tr><th>信号</th><th>方向(对 CPU)</th><th>含义</th></tr>
+<tr><td>req</td><td>出</td><td>我要访问</td></tr>
+<tr><td>addr / we / be / wdata</td><td>出</td><td>地址、是否写、字节使能、写数据</td></tr>
+<tr><td>gnt</td><td>入</td><td>已接受(授权)</td></tr>
+<tr><td>rvalid</td><td>入</td><td>返回数据有效(读/写都会返回)</td></tr>
+<tr><td>rdata</td><td>入</td><td>读数据</td></tr>
+</table>
+<p>外设最简单的实现:<b>在收到 req 的下一拍拉高 rvalid</b>。gpio.sv 就这么做:</p>
+<script type="text/x-code">
+device_rvalid_o <= device_req_i;   // 延迟一拍
+</script>
+<h3>8.6 RAM 包装 ram_2p</h3>
+<p>要点(详见 <code>vendor/lowrisc_ibex/shared/rtl/ram_2p.sv</code>):</p>
+<ul>
+  <li>字索引 = <code>addr[Aw+1:2]</code>:低 2 位是字节偏移,去掉后得到第几个 32 位字。128 KiB = 32768 个字 → 15 位索引。</li>
+  <li>字节使能被展开成位掩码,用 for 循环在 <code>always_comb</code> 里完成。</li>
+  <li>读延迟 1 个周期:<code>rvalid</code> 是 <code>req</code> 延迟一拍。</li>
+  <li>底层 <code>prim_ram_2p</code> 在 Xilinx 上被推断成 BRAM;<code>MemInitFile</code> 参数(即 <code>SRAMInitFile</code>)让 Vivado 在生成比特流时把 <code>.vmem</code> 作为 BRAM 的初值——<b>程序就这样进入了 FPGA</b>(第 13 章)。</li>
+</ul>
+<h3>8.7 CPU 例化(节选说明)</h3>
+<ul>
+  <li><code>RV32M = RV32MFast</code>:单周期乘法(用 DSP)。<code>RV32B = None</code>:不带位操作扩展。</li>
+  <li><code>boot_addr_i = 0x00100000</code>:CPU 复位后从 <code>0x00100000 + 0x80</code> 取第一条指令(RISC-V 约定,偏移 0x80 是 reset 向量)。这与 crt0.S 里 <code>.org 0x80</code> 对应(第 12 章)。</li>
+  <li><code>irq_timer_i</code> 接 Timer 的中断;<code>irq_fast_i[0]</code> 接 UART 中断。</li>
+  <li><code>rst_core_n = rst_sys_ni &amp; ~ndmreset_req</code>:系统复位或调试器要求复位时重置核心。</li>
+</ul>
+<div class="ex"><b>练习 8</b>:读 <code>ibex_demo_system.sv</code>,找出 UART 的 base 与 mask 参数;画出地址 0x80001004(UART TX 寄存器)经过 mask 后与哪个 base 相等。</div>
+
+<!-- ===================== 9 ===================== -->
+<h2 class="ch" id="ch9">9. GPIO 外设逐行读</h2>
+<p>完整文件 80 行左右,是理解"外设长什么样"的最佳样本。</p>
+<h3>9.1 接口</h3>
+<script type="text/x-code">
+module gpio #(
+  parameter int unsigned GpiWidth  = 8,
+  parameter int unsigned GpoWidth  = 16,
+  parameter int unsigned AddrWidth = 32,
+  parameter int unsigned DataWidth = 32,
+  parameter int unsigned RegAddr   = 12
+) (
+  input  logic clk_i,
+  input  logic rst_ni,
+
+  input  logic                 device_req_i,    // 总线侧
+  input  logic [AddrWidth-1:0] device_addr_i,
+  input  logic                 device_we_i,
+  input  logic [3:0]           device_be_i,
+  input  logic [DataWidth-1:0] device_wdata_i,
+  output logic                 device_rvalid_o,
+  output logic [DataWidth-1:0] device_rdata_o,
+
+  input  logic [GpiWidth-1:0] gp_i,              // 引脚侧
+  output logic [GpoWidth-1:0] gp_o
+);
+</script>
+<p>端口分两组:<b>总线侧</b>(<code>device_*</code>,所有外设都一样)和<b>引脚侧</b>(<code>gp_i</code>/<code>gp_o</code>)。写一个新外设,只要照这个总线侧接口来。</p>
+<h3>9.2 寄存器表</h3>
+<table>
+<tr><th>偏移</th><th>名称</th><th>读</th><th>写</th></tr>
+<tr><td>0x0</td><td>GPIO_OUT</td><td>当前输出值 gp_o</td><td>设置输出(LED/排针)</td></tr>
+<tr><td>0x4</td><td>GPIO_IN</td><td>同步后的原始输入</td><td>—</td></tr>
+<tr><td>0x8</td><td>GPIO_IN_DBNC</td><td>去抖后的输入</td><td>—</td></tr>
+</table>
+<h3>9.3 地址译码</h3>
+<script type="text/x-code">
+assign reg_addr          = device_addr_i[RegAddr-1:0];       // 低 12 位
+assign gp_o_wr_en        = device_req_i &  device_we_i & (reg_addr == GPIO_OUT_REG[RegAddr-1:0]);
+assign gp_i_rd_en_d      = device_req_i & ~device_we_i & (reg_addr == GPIO_IN_REG[RegAddr-1:0]);
+assign gp_i_dbnc_rd_en_d = device_req_i & ~device_we_i & (reg_addr == GPIO_IN_DBNC_REG[RegAddr-1:0]);
+</script>
+<p>"有请求 &amp; 是写 &amp; 地址等于 0 ⇒ 写使能"。读使能同理。注意读使能后缀是 <code>_d</code>,下面会在时序块里被打一拍变成 <code>_q</code>,因为读数据要在<b>下一拍</b>返回(与 rvalid 对齐)。</p>
+<h3>9.4 时序块</h3>
+<script type="text/x-code">
+always @(posedge clk_i or negedge rst_ni) begin
+  if (!rst_ni) begin
+    gp_i_q <= '0;  gp_o <= '0;  device_rvalid_o <= '0;
+    gp_i_rd_en_q <= '0;  gp_i_dbnc_rd_en_q <= '0;
+  end else begin
+    gp_i_q <= {gp_i_q[1:0], gp_i};        // 同步器
+    if (gp_o_wr_en) gp_o <= gp_o_d;        // 写 OUT 寄存器
+    device_rvalid_o   <= device_req_i;     // 下一拍返回
+    gp_i_rd_en_q      <= gp_i_rd_en_d;
+    gp_i_dbnc_rd_en_q <= gp_i_dbnc_rd_en_d;
+  end
+end
+</script>
+<p>所以 <code>gp_o</code> 是一个真正的寄存器:CPU 写一次,它就保持这个值,直到下一次写。<b>LED 的亮灭状态就存在这 8 个触发器里</b>。</p>
+<h3>9.5 把 C 与 Verilog 对应起来</h3>
+<pre><code>C:      set_outputs(GPIO_OUT, 0x2);        // GPIO_BASE + 0
+         ↓ 编译为 RISC-V:  sw a1, 0(a0)    (a0=0x80000000, a1=2)
+CPU:    数据口发出 req=1, we=1, addr=0x80000000, wdata=2, be=1111
+总线:   addr &amp; mask == GPIO base → 选中 GPIO
+GPIO:   reg_addr==0 && we ⇒ gp_o_wr_en=1 ⇒ 下一个时钟沿 gp_o &lt;= 2
+顶层:   LED = gp_o[1:0] = 2'b10 → LED2 亮、LED1 灭(两颗 LED 引脚 P16、R17)</code></pre>
+<p>在真实反汇编里,<code>set_outputs</code> 就只有两条指令:</p>
+<pre><code>001003e0 &lt;set_outputs&gt;:
+  1003e0:	c10c    sw   a1,0(a0)      # 把 a1 存到 a0 指向的地址
+  1003e2:	8082    ret
+001003e4 &lt;read_gpio&gt;:
+  1003e4:	4108    lw   a0,0(a0)      # 从地址读
+  1003e6:	8082    ret</code></pre>
+<p>C 里一个函数调用,最终就是一条 <code>sw</code>,而这条 <code>sw</code> 的效果,就是几根导线上的电平变化,<b>软硬件在这里相遇</b>。</p>
+<div class="ex"><b>练习 9</b>:读 GPIO_OUT(偏移 0)时,读数据从哪里来?(答:<code>always_comb</code> 的最后一个 else:<code>gp_o</code>。) 为什么要在读 IN 时用 <code>_q</code> 打一拍版本?(答:数据要和 rvalid 同拍返回。)</div>
+
+<!-- ===================== 10 ===================== -->
+<h2 class="ch" id="ch10">10. 去抖、UART、Timer</h2>
+<h3>10.1 去抖 debounce.sv</h3>
+<p>机械按键按下时会抖动,电平在几毫秒内反复跳变。去抖思路:<b>输入必须稳定保持一段时间,才被接受</b>。</p>
+<script type="text/x-code">
+module debounce #(
+    parameter count_t ClkCount = 500
+) (
+    input  logic clk_i,
+    input  logic rst_ni,
+    input  logic btn_i,
+    output logic btn_o
+);
+  logic [$clog2(ClkCount+1)-1:0] cnt_d, cnt_q;
+  logic btn_d, btn_q;
+
+  assign btn_o = btn_q;
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin : p_fsm_reg
+    if (!rst_ni) begin
+      cnt_q <= '0;
+      btn_q <= '0;
+    end else begin
+      cnt_q <= cnt_d;
+      btn_q <= btn_d;
+    end
+  end
+
+  assign btn_d = (count_t'(cnt_q) >= ClkCount) ? btn_i : btn_q;
+  assign cnt_d = (btn_i == btn_q || count_t'(cnt_q) >= ClkCount) ? '0 : cnt_q + 1;
+endmodule
+</script>
+<p>解读:</p>
+<ul>
+  <li><code>btn_q</code> 是去抖后的输出。<code>cnt_q</code> 计"输入与输出不同"已持续的周期数。</li>
+  <li>输入等于输出 ⇒ 计数清零(没变化)。输入不同 ⇒ 每拍 +1。</li>
+  <li>计数达到 ClkCount(=500)⇒ 输出采纳输入,计数清零。</li>
+  <li>抖动时输入来回跳,计数反复清零,永远数不满 500,输出不变。</li>
+  <li><b>500 个周期 @ 50 MHz = 10 μs</b>。对真实按键偏短(抖动通常是毫秒级)。想要更好的效果可把 <code>ClkCount</code> 改成 500_000(10 ms)。</li>
+  <li>这是"<code>_d / _q</code> 风格":用 <code>assign</code> 算下一状态,<code>always_ff</code> 只负责存。比把逻辑写进 always_ff 更清晰,也是 lowRISC 的标准风格。</li>
+</ul>
+<h3>10.2 UART</h3>
+<table>
+<tr><th>偏移</th><th>名称</th><th>说明</th></tr>
+<tr><td>0x0</td><td>RX</td><td>读:取出一个接收到的字节</td></tr>
+<tr><td>0x4</td><td>TX</td><td>写:放入发送 FIFO</td></tr>
+<tr><td>0x8</td><td>STATUS</td><td>bit0 = RX_EMPTY,bit1 = TX_FULL</td></tr>
+</table>
+<ul>
+  <li><b>波特率发生</b>:<code>ClocksPerBaud = ClockFrequency / BaudRate = 50,000,000 / 115,200 ≈ 434</code>。一个计数器数到 434 产生一个 <code>tx_baud_tick</code>,状态机每拍(每个比特时间)前进一次。</li>
+  <li><b>FIFO</b>:深 128 的发送、接收队列。CPU 写 TX 寄存器只是把字节放进 FIFO,速度远快于串口线,所以 FIFO 防止丢字符。</li>
+  <li>发送状态机见 4.2 节。接收是类似的状态机,在每个比特中间采样。</li>
+  <li>C 里的发送函数(反汇编):<br>
+<pre><code>001002ce &lt;uart_out&gt;:
+  lw   a5,8(a0)       # 读 STATUS
+  andi a5,a5,2        # 取 bit1 = TX_FULL
+  bnez a5,001002ce    # 满了就继续等(忙等待)
+  sw   a1,4(a0)       # 写 TX 寄存器
+  ret</code></pre></li>
+</ul>
+<h3>10.3 Timer</h3>
+<table>
+<tr><th>偏移</th><th>寄存器</th></tr>
+<tr><td>0x0 / 0x4</td><td>mtime 低 / 高 32 位(每周期自增的 64 位计数器)</td></tr>
+<tr><td>0x8 / 0xC</td><td>mtimecmp 低 / 高(比较值)</td></tr>
+</table>
+<p>当 <code>mtime ≥ mtimecmp</code> 时,拉高中断线 <code>irq_timer</code> 给 CPU。这是 RISC-V 标准的机器定时器。软件每次中断里把 mtimecmp 加上一个间隔,就得到周期性中断(第 11 章)。</p>
+<div class="ex"><b>练习 10</b>:把 debounce 的 ClkCount 改为 500_000;想一想,<code>cnt_q</code> 的位宽自动变成多少?(答:<code>$clog2(500001)</code> = 19 位。)</div>
+
+<!-- ===================== 11 ===================== -->
+<h2 class="ch" id="ch11">11. 软件如何控制硬件(C)</h2>
+<h3>11.1 volatile 指针</h3>
+<p class="src">sw/c/common/dev_access.h</p>
+<script type="text/x-code">
+#define DEV_WRITE(addr, val) (*((volatile uint32_t *)(addr)) = val)
+#define DEV_READ(addr, val)  (*((volatile uint32_t *)(addr)))
+</script>
+<p>把整数地址强制转换成"指向 volatile uint32_t 的指针",然后读写。<code>volatile</code> 告诉编译器:<b>这个内存不是普通内存,每次访问都必须真的发生,不能优化掉或重排</b>。没有它,编译器可能把连续两次写 LED 合并成一次。</p>
+<h3>11.2 寄存器地址</h3>
+<script type="text/x-code">
+// sw/c/common/demo_system_regs.h
+#define GPIO_BASE    0x80000000
+#define UART0_BASE   0x80001000
+#define TIMER_BASE   0x80002000
+#define PWM_BASE     0x80003000
+#define SPI0_BASE    0x80004000
+#define SIM_CTRL_BASE 0x20000
+</script>
+<p>这些值与第 8 章的表一一对应。<b>硬件的地址映射和软件头文件必须保持一致</b>——改一边必须改另一边。</p>
+<h3>11.3 gpio.c / uart.c</h3>
+<script type="text/x-code">
+void set_outputs(uint32_t gpio_base, uint32_t outputs) { DEV_WRITE(gpio_base + GPIO_OUT_REG, outputs); }
+uint32_t read_gpio(uint32_t gpio_base)                 { return DEV_READ(gpio_base, 0); }
+
+void uart_out(uart_t *uart, char c) {
+  while (DEV_READ(uart + UART_STATUS_REG) & UART_STATUS_TX_FULL) ;  // 等待 FIFO 有空位
+  DEV_WRITE(uart + UART_TX_REG, c);
+}
+</script>
+<p>(以上为按反汇编还原的简化写法,具体以文件为准。)</p>
+<h3>11.4 putchar / puts / puthex</h3>
+<p>demo_system.c 里:<code>putchar</code> 遇到 <code>\n</code> 先发 <code>\r</code> 再发 <code>\n</code>(终端需要回车+换行);<code>puts</code> 循环调用 putchar;<code>puthex</code> 打印 8 位十六进制数,所以你看到的是 <code>tick 0000011B</code> 而不是十进制。</p>
+<h3>11.5 中断:timer.c</h3>
+<ol>
+  <li><code>timer_init()</code>:把中断处理函数装进向量表第 7 项(机器定时器中断,RISC-V 标准编号 7)。</li>
+  <li><code>timer_enable(time_base)</code>:<code>mtimecmp = mtime + time_base</code>;打开 <code>mie</code> 的 MTIE 位和 <code>mstatus.MIE</code>(bit 3)。</li>
+  <li>中断来时 CPU 跳到 handler:把 <code>mtimecmp</code> 增加 <code>time_base</code>(下一次),<code>time_elapsed++</code>,然后返回(<code>mret</code>)。</li>
+  <li>主循环里 <code>get_elapsed_time()</code> 读 <code>time_elapsed</code>,发现变了就是过了 0.5 s。</li>
+</ol>
+<p><code>install_exception_handler</code> 的做法很有趣:它直接往向量表里<b>写一条 <code>jal</code> 指令</b>(自修改代码),然后执行 <code>fence.i</code> 让指令口看到新内容。因为向量表在 RAM 里(而不是 ROM),所以可以这么做。</p>
+<h3>11.6 本项目的 main.c</h3>
+<p class="src">sw/c/demo/smartartix_hello/main.c</p>
+<script type="text/x-code">
+int main(void) {
+  timer_init();
+  timer_enable(25000000);  // 0.5 s at 50 MHz
+
+  uint64_t last = get_elapsed_time();
+  uint32_t leds = 0x1;
+
+  puts("Ibex on Smart Artix\n");
+
+  while (1) {
+    uint64_t now = get_elapsed_time();
+    if (now != last) {
+      last = now;
+      uint32_t keys = read_gpio(GPIO_IN_DBNC) & 0x3;
+
+      // KEY1 held: both LEDs on; otherwise alternate them.
+      leds = (keys & 0x1) ? 0x3 : (leds == 0x1 ? 0x2 : 0x1);
+      set_outputs(GPIO_OUT, leds);
+
+      puts("tick ");  puthex(now);
+      puts(" keys ");  puthex(keys);
+      putchar('\n');
+    }
+    asm volatile("wfi");
+  }
+}
+</script>
+<ul>
+  <li><code>timer_enable(25000000)</code>:25,000,000 个周期 × 20 ns = 0.5 s。</li>
+  <li><code>wfi</code>(wait for interrupt):CPU 睡眠直到中断来,省电,也让串口输出不被刷屏。</li>
+  <li>按住 KEY1 时,<code>keys</code> 的 bit0 为 1,两个灯同时点亮。这个逻辑把"按键 → 去抖 → gp_i → 总线 → CPU → C 代码 → gp_o → LED"全流程串起来。</li>
+</ul>
+<div class="ex"><b>练习 11</b>:让 KEY2 控制:按住时闪烁加快一倍。提示:在 handler 里改 <code>time_base</code>,或主循环用 <code>keys &amp; 2</code> 判断。</div>
+
+<!-- ===================== 12 ===================== -->
+<h2 class="ch" id="ch12">12. 启动代码与链接脚本</h2>
+<h3>12.1 CPU 复位后做什么</h3>
+<p>Verilog 里已定好:复位后 PC = <code>boot_addr + 0x80</code> = <code>0x00100080</code>。那里必须有合法指令。这由 <code>crt0.S</code>(C runtime 0)和链接脚本保证。</p>
+<h3>12.2 crt0.S 的结构</h3>
+<p>反汇编显示的真实布局(地址来自本项目 elf):</p>
+<pre><code>00100000 &lt;_vectors_start&gt;:          # 向量表 .org 0x00
+  100000:  j 100084                 # 32 个入口,默认都跳到异常处理
+  100004:  j 100084
+  ...
+00100080:  j 100088 &lt;reset_handler&gt;   # .org 0x80 → 复位入口
+00100084 &lt;_vectors_end&gt;:
+  100084:  j 100262 &lt;simple_exc_handler&gt;
+00100088 &lt;reset_handler&gt;:
+  li ra,0 ; mv sp,ra ; mv gp,ra ; ... # 把 x1..x31 全部清零
+  ...                                 # 设置 sp = _stack_start
+001000d0 &lt;_start&gt;:
+  auipc s10,... ; addi s10,s10,1168   # s10 = _bss_start
+  auipc s11,... ; addi s11,s11,1176   # s11 = _bss_end
+  bge  s10,s11, main_entry
+001000e4 &lt;zero_loop&gt;:
+  sw zero,0(s10) ; addi s10,s10,4 ; bge s11,s10,zero_loop   # 清 BSS
+001000ee &lt;main_entry&gt;:
+  li a0,0 ; li a1,0 ; jal ra,main     # argc=0, argv=0,调用 main
+  ...(main 返回后)写 SimCtrl 寄存器 0x20008 = 1(仿真结束)
+00100102 &lt;sleep_loop&gt;:  wfi ; j sleep_loop</code></pre>
+<p>顺序:<b>1) 清寄存器 → 2) 设栈指针 → 3) 清零 BSS → 4) 调用 main → 5) main 返回后死循环睡眠</b>。</p>
+<div class="note">为什么要清 BSS?C 标准规定未初始化的全局变量为 0。BSS 在 .vmem 里没有内容(只占空间),必须启动时手动清零。</div>
+<h3>12.3 链接脚本 link.ld</h3>
+<table>
+<tr><th>区域/段</th><th>地址</th><th>说明</th></tr>
+<tr><td>ram</td><td>ORIGIN 0x00100000,LENGTH 0x1E000(120 KiB)</td><td>代码与数据</td></tr>
+<tr><td>stack</td><td>ORIGIN 0x0011E000,LENGTH 0x2000(8 KiB)</td><td>栈,向下生长</td></tr>
+<tr><td>.text</td><td>最先放 .vectors,然后代码</td><td>只读指令</td></tr>
+<tr><td>.rodata</td><td></td><td>字符串常量等</td></tr>
+<tr><td>.data</td><td></td><td>有初值的全局变量</td></tr>
+<tr><td>.bss</td><td></td><td>无初值的全局变量,启动时清零</td></tr>
+</table>
+<p>入口点是 <code>_vectors_start + 0x80</code>。注意总共 128 KiB RAM,代码数据区 120 KiB + 栈 8 KiB。</p>
+<p>用 <code>riscv32-unknown-elf-size</code> 检查本项目程序大小:</p>
+<pre><code>   text    data     bss     dec     hex filename
+   1368       4    4112    5484    156c  smartartix_hello.elf</code></pre>
+<p>程序只有 1.3 KB 代码,BSS 4 KB(主要是中断相关缓冲)。128 KiB RAM 远远够用。</p>
+<div class="ex"><b>练习 12</b>:用 <code>riscv32-unknown-elf-objdump -d smartartix_hello.elf</code> 找到 <code>main</code> 的地址,并在反汇编里数一数 <code>main</code> 里有几次调用 <code>puts</code>。</div>
+
+<!-- ===================== 13 ===================== -->
+<h2 class="ch" id="ch13">13. 从 C 到 BRAM:程序怎么进 FPGA</h2>
+<pre><code>main.c ──gcc──► .elf ──objcopy──► .bin ──bin2vmem.py──► .vmem ──Vivado──► BRAM 初值 ──► .bit
+ (人写)         (带符号)        (纯字节)    (按 32 位字的文本)   (SRAMInitFile)     (含程序!)</code></pre>
+<p>.vmem 是文本格式:</p>
+<pre><code>@00000000
+0840006F
+0800006F
+...</code></pre>
+<ul>
+  <li><code>@00000000</code>:从字地址 0 开始。</li>
+  <li>每行一个 32 位字(16 进制)。<code>0840006F</code> 就是 <code>j 100084</code> 的机器码(小端排列的字节)。第一行 = 地址 0x00100000 的那个字,也就是向量表第 0 项。</li>
+  <li>原项目用 <code>srec_cat</code> 转换。本机没有,所以我写了 <code>util/bin2vmem.py</code> 等价实现。</li>
+</ul>
+<p>在 Vivado 里,<code>prim_ram_2p</code> 通过 <code>$readmemh(MemInitFile, mem)</code> 读它,综合时把值作为 BRAM 的 INIT 属性写进比特流。因此:</p>
+<div class="note"><b>关键事实</b>:程序<b>存在比特流里</b>。改了 C 代码 ⇒ 需要重新生成 .vmem ⇒ <b>重新综合</b>(或用 <code>updatemem</code> 直接替换 BRAM 内容,秒级完成,尚未在本工程搭建,是下一步的好练习)。</div>
+<h3>13.1 上电后的完整时间线</h3>
+<ol>
+  <li>FPGA 上电,从 QSPI Flash(W25Q128)读取比特流并配置。BRAM 已带有程序。</li>
+  <li>PLL 锁定后 <code>rst_sys_n</code> 变高,CPU 开始运行。</li>
+  <li>PC=0x00100080 → 跳到 reset_handler → 清寄存器、设 sp、清 BSS → 调用 main。</li>
+  <li>main 初始化 Timer、打印 "Ibex on Smart Artix"、进入循环。</li>
+  <li>每 0.5 秒:定时器中断 → time_elapsed++ → 主循环被唤醒 → 更新 LED、串口打印一行。</li>
+</ol>
+
+<!-- ===================== 14 ===================== -->
+<h2 class="ch" id="ch14">14. 工具链:FuseSoC / Vivado / 烧写</h2>
+<h3>14.1 FuseSoC 是什么</h3>
+<p>FuseSoC 是 HDL 的"包管理器 + 构建系统"。每个 <code>.core</code> 文件(YAML)描述:<b>文件列表、依赖、参数、构建目标</b>。例如本项目新增的目标:</p>
+<script type="text/x-code">
+# ibex_demo_system.core(节选概念)
+targets:
+  synth_smartartix:
+    default_tool: vivado
+    filesets: [files_rtl, files_xilinx_smartartix ...]
+    tools:
+      vivado:
+        part: xc7a50tfgg484-2
+    toplevel: top_smartartix
+</script>
+<p>运行 <code>fusesoc run --target=synth_smartartix --setup ...</code> 会解析依赖,生成一个 Vivado 工程的 Tcl 脚本(以及全部源文件副本)。<code>--setup</code> 表示只生成不调用 Vivado。生成物使用<b>相对路径</b>,所以可以复制到 Windows 上用。</p>
+<h3>14.2 两个 .core 的修改(为什么)</h3>
+<ul>
+  <li><code>pulp_riscv_dbg.core</code>:给 <code>synth_smartartix</code> 目标加上 <code>files_xilinx_bscane_tap</code>,否则 <code>dmi_jtag_tap</code> 找不到。</li>
+  <li><code>prim_xilinx_clock_gating.sv</code>:删掉 <code>SIM_DEVICE</code> 参数,因为 Vivado 2018.3 的 <code>BUFGCE</code> 还没有这个参数(新版才有)。</li>
+</ul>
+<p>这是"老版本 Vivado 跑新代码"的典型问题:原语参数随版本演进。读 Vivado 报错并改代码,是 FPGA 开发的日常。</p>
+<h3>14.3 Windows 上的一键流程</h3>
+<ol>
+  <li>解压 <code>smartartix_windows_pkg.zip</code>。</li>
+  <li>运行 <code>build_ibex.bat</code>(内部:设置 Vivado PATH → 创建工程 → 综合 → 实现 → 生成 bit)。</li>
+  <li>Hardware Manager 下载 .bit 到 FPGA(掉电丢失),或生成 .mcs 烧进 Flash(掉电保持)。</li>
+</ol>
+<h3>14.4 烧 Flash</h3>
+<pre><code># Vivado Tcl 控制台
+write_cfgmem -format mcs -interface SPIx4 -size 16 -loadbit "up 0x0 lowrisc_ibex_demo_system_0.bit" -file ibex.mcs
+</code></pre>
+<p>然后在 Hardware Manager 中 Add Configuration Memory Device → <code>w25q128fv-spi-x1_x2_x4</code>,选 ibex.mcs 编程。XDC 中的三条配置属性(x4 总线宽度、配置速率、<code>CONFIG_MODE</code>)保证 FPGA 上电后能正确读取 Flash。</p>
+<h3>14.5 软件构建</h3>
+<ul>
+  <li>Linux:lowRISC 预编译 GCC(<code>riscv32-unknown-elf-</code>)+ CMake,把 <code>smartartix_hello</code> 编译成 elf/bin/vmem。</li>
+  <li>Windows:<code>build_fw.bat</code>(实验性,未在 Windows 上测试)使用 xPack GCC,需要 <code>-march=rv32imc_zicsr</code>。</li>
+</ul>
+
+<!-- ===================== 15 ===================== -->
+<h2 class="ch" id="ch15">15. 走进 Ibex 核心</h2>
+<p>Ibex 是 lowRISC 的 32 位 RISC-V 核,2 级流水线(IF + ID/EX),另有写回(WB)。别想一次读完,按下面顺序"打开看看"即可。</p>
+<h3>15.1 文件地图(vendor/lowrisc_ibex/rtl/)</h3>
+<table>
+<tr><th>文件</th><th>职责</th></tr>
+<tr><td>ibex_top.sv</td><td>顶层包装(含寄存器堆、可选锁步)</td></tr>
+<tr><td>ibex_core.sv</td><td>把下面的阶段连起来</td></tr>
+<tr><td>ibex_if_stage.sv</td><td>取指:PC、预取缓冲、压缩指令展开</td></tr>
+<tr><td>ibex_decoder.sv</td><td>解码:指令位 → 控制信号</td></tr>
+<tr><td>ibex_id_stage.sv</td><td>译码阶段:读寄存器、分支判断</td></tr>
+<tr><td>ibex_ex_block.sv / ibex_alu.sv</td><td>执行:ALU、乘除</td></tr>
+<tr><td>ibex_load_store_unit.sv</td><td>访存:load/store 与总线握手</td></tr>
+<tr><td>ibex_wb_stage.sv</td><td>写回</td></tr>
+<tr><td>ibex_cs_registers.sv</td><td>CSR:mstatus、mie、mtvec、mcycle …</td></tr>
+<tr><td>ibex_controller.sv</td><td>中断、异常、流水线控制</td></tr>
+<tr><td>ibex_register_file_fpga.sv</td><td>寄存器堆(FPGA 版,用分布式 RAM)</td></tr>
+</table>
+<h3>15.2 一个很好看的例子:ALU 里的加法</h3>
+<p class="src">vendor/lowrisc_ibex/rtl/ibex_alu.sv</p>
+<script type="text/x-code">
+// prepare operand a
+assign operand_b_neg = {operand_b_i,1'b0} ^ {33{1'b1}};
+...
+// actual adder
+assign adder_result_ext_o = $unsigned(adder_in_a) + $unsigned(adder_in_b);
+assign adder_result       = adder_result_ext_o[32:1];
+</script>
+<p>技巧:把操作数各扩展 1 位({x,1'b1} 与 {y,1'b0}),这样一个 33 位加法器就同时能做加法和减法(减法 = 取反 + 1 的进位),比较、等于都复用这个加法器的结果:</p>
+<script type="text/x-code">
+assign is_equal = (adder_result == 32'b0);   // a-b==0 ⇒ 相等
+</script>
+<p>这是硬件设计里"资源复用"的经典例子:SUB、EQ、LT、GE 等运算符共用一个加法器,<code>unique case</code> 选择是否对 b 取反。</p>
+<h3>15.3 一条指令的旅程</h3>
+<pre><code>以 sw a1,0(a0) 为例:
+IF   取指  : instr_addr=PC → RAM B 口 → 返回 32 位(或 16 位压缩)指令
+ID   译码  : decoder 识别 STORE;读 a0、a1 两个寄存器
+EX   计算  : ALU 算地址 a0+0
+LSU  访存  : 数据口 req=1,we=1,addr=a0+0,wdata=a1 → 总线 → GPIO
+WB   写回  : store 没有寄存器写回;PC 前进</code></pre>
+<div class="ex"><b>练习 15</b>:在 <code>ibex_decoder.sv</code> 里搜索 <code>OPCODE_STORE</code>,看译码器对 store 设置了哪些控制信号。</div>
+
+<!-- ===================== 16 ===================== -->
+<h2 class="ch" id="ch16">16. 动手练习(由易到难)</h2>
+<ol>
+  <li><b>(软)</b>改闪烁节奏:把 <code>timer_enable(25000000)</code> 改成 <code>5000000</code>(0.1 s)。需重新生成 vmem 并重新综合。</li>
+  <li><b>(软)</b>KEY2 控制 LED:按住 KEY2 熄灭所有灯。(<code>keys &amp; 2</code>)</li>
+  <li><b>(软)</b>串口命令:用 <code>uart_in</code>(读 RX)实现:收到 '1' 点亮 LED1、'0' 熄灭。读 uart.h 找到非阻塞读函数。</li>
+  <li><b>(硬)</b>把外部排针 6 个输出接 6 个 LED(注意限流电阻),软件写 <code>GPIO_OUT</code> 的 bit2..7,做流水灯。</li>
+  <li><b>(硬)</b>仿照 <code>blink.sv</code> 写一个 <code>pwm_led.sv</code>(呼吸灯),用 testbench 仿真看波形,再放进顶层。</li>
+  <li><b>(硬)</b>写一个最简单的新外设:<code>sevenseg.sv</code> 或"计数器外设"。依照 <code>gpio.sv</code> 的总线侧接口,在 <code>ibex_demo_system.sv</code> 里加地址、加到枚举、加设备实例,在 <code>demo_system_regs.h</code> 加基地址。这是 SoC 设计的完整循环。</li>
+  <li><b>(工具)</b>用 <code>updatemem</code> 让改 C 程序后不用重新综合,几秒生成新 bit。</li>
+  <li><b>(调试)</b>打开 JTAG:需要核对板上 FTDI 与 FPGA JTAG 引脚连接,启用 <code>dm_top</code>,配 OpenOCD。(难度最高,目前未验证。)</li>
+</ol>
+
+<!-- ===================== 17 ===================== -->
+<h2 class="ch" id="ch17">附录</h2>
+<h3>A. Verilog / SystemVerilog 速查</h3>
+<table>
+<tr><th>我想…</th><th>写法</th></tr>
+<tr><td>定义模块</td><td><code>module m #(parameter P=1)(input logic a, output logic b); ... endmodule</code></td></tr>
+<tr><td>一根线</td><td><code>logic x;  assign x = a &amp; b;</code></td></tr>
+<tr><td>一个触发器(异步复位)</td><td><code>always_ff @(posedge clk or negedge rst_n) if(!rst_n) q&lt;='0; else q&lt;=d;</code></td></tr>
+<tr><td>组合逻辑</td><td><code>always_comb begin y = 0; if (s) y = a; end</code></td></tr>
+<tr><td>多路选择</td><td><code>y = s ? a : b;</code> 或 <code>case</code></td></tr>
+<tr><td>复制模块</td><td><code>for (genvar i=0;i&lt;N;i++) begin : g ... end</code></td></tr>
+<tr><td>位宽计算</td><td><code>$clog2(N)</code></td></tr>
+<tr><td>拼接/重复</td><td><code>{a, b}</code>、<code>{4{1'b0}}</code></td></tr>
+<tr><td>枚举状态</td><td><code>typedef enum logic[1:0] {IDLE, START, PROC, STOP} state_t;</code></td></tr>
+<tr><td>实例化</td><td><code>m #(.P(2)) u_m (.a(x), .b(y));</code></td></tr>
+</table>
+<h3>B. 常见坑</h3>
+<ul>
+  <li>时序块用 <code>=</code>,或组合块用 <code>&lt;=</code> ⇒ 仿真与综合行为不一致。</li>
+  <li>组合块漏掉分支 ⇒ 意外锁存器。</li>
+  <li>位宽不匹配 ⇒ 静默截断或扩展,综合警告要看。</li>
+  <li>异步信号未同步 ⇒ 偶发错误,难复现。</li>
+  <li>多个 <code>always</code> 块驱动同一个信号 ⇒ 多驱动错误。</li>
+  <li>忘记约束 ⇒ Vivado 不检查时序或管脚落到默认位置。</li>
+  <li><code>#延时</code>、<code>initial</code> 里的大部分语句仅限仿真,不可综合。</li>
+</ul>
+<h3>C. 术语表</h3>
+<table>
+<tr><th>术语</th><th>解释</th></tr>
+<tr><td>RTL</td><td>寄存器传输级,即你写的 Verilog 描述</td></tr>
+<tr><td>综合 Synthesis</td><td>RTL → 门级/LUT 网表</td></tr>
+<tr><td>实现 Implementation</td><td>布局布线(place &amp; route)</td></tr>
+<tr><td>比特流 Bitstream</td><td>配置 FPGA 的二进制文件</td></tr>
+<tr><td>BRAM</td><td>块 RAM</td></tr>
+<tr><td>LUT / FF</td><td>查找表 / 触发器</td></tr>
+<tr><td>XDC</td><td>Xilinx 约束文件:管脚 + 时序</td></tr>
+<tr><td>MMIO</td><td>内存映射 I/O</td></tr>
+<tr><td>CSR</td><td>RISC-V 控制与状态寄存器</td></tr>
+<tr><td>ISA</td><td>指令集架构(RV32IMC 等)</td></tr>
+<tr><td>亚稳态</td><td>触发器采样到正在变化的信号,输出不确定</td></tr>
+<tr><td>FuseSoC</td><td>HDL 构建/包管理工具</td></tr>
+<tr><td>testbench</td><td>仿真激励文件</td></tr>
+<tr><td>DUT</td><td>被测设计</td></tr>
+</table>
+<h3>D. FAQ</h3>
+<p><b>Q:没有 Vivado 在 Mac 上能做什么?</b> 读代码、改 C 程序、跑 Verilator 仿真(本书所有仿真)、写新的 Verilog 模块并仿真。最后一步综合在 Windows 机器上做。</p>
+<p><b>Q:为什么我改了 main.c 板子上没变化?</b> 程序在比特流里,需要重新综合(或 updatemem),并重新下载/烧写。</p>
+<p><b>Q:串口看不到输出?</b> 确认是 FTDI 的那个 COM 口、115200 8N1;注意波特率与 <code>ClockFrequency</code> 一致。</p>
+<p><b>Q:下一步学什么?</b> 1) 本书练习;2) 阅读 <i>RISC-V 指令集手册</i>卷 I 前几章;3) 试着在板上跑 NEORV32(已克隆在仓库同级目录),对比两个 SoC 的风格。</p>
+
+<hr>
+<p class="src">本书文件:doc/smartartix/book/index.html,配套代码 doc/smartartix/book/code/。章节中的"节选"代码来自仓库当前 main 分支;仅在标注"示意"处为简化写法。</p>
+
+</main>
+</div>
+<script>
+  // 把 <script type="text/x-code"> 转成 <pre><code>,这样代码里的 < > & 不需要转义
+  document.querySelectorAll('script[type="text/x-code"]').forEach(function (s) {
+    var pre = document.createElement('pre');
+    var code = document.createElement('code');
+    code.textContent = s.textContent.replace(/^\n/, '').replace(/\s+$/, '');
+    pre.appendChild(code);
+    s.parentNode.replaceChild(pre, s);
+  });
+</script>
+</body>
+</html>

@@ -5,3 +5,4 @@
 - Copy the output to Windows (path without spaces), run `build_fw.bat` (optional, after editing
   `fw\app\main.c`), then `build_ibex.bat` with Vivado 2018.3.
 - Full walkthrough (Chinese): [IBEX_SMART_ARTIX_GUIDE.html](IBEX_SMART_ARTIX_GUIDE.html)
+- Beginner Verilog + code-reading book (Chinese): [book/index.html](book/index.html)
