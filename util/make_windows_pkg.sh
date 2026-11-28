@@ -6,7 +6,7 @@
 #
 #   util/make_windows_pkg.sh [OUT_DIR]        (default: <repo>/windows_pkg)
 #
-# Result (copy OUT_DIR to Windows, then run build_fw.bat / build_ibex.bat there):
+# Result (copy OUT_DIR to Windows, then run build_fw.bat / build_ibex.bat there; build_fw.sh rebuilds the firmware on Linux):
 #   OUT_DIR/build_ibex.bat, build_fw.bat      Vivado build / firmware build
 #   OUT_DIR/fw/                               firmware sources (edit fw/app/main.c)
 #   OUT_DIR/ibex-demo-system/build/...        FuseSoC-generated Vivado scripts + sources
@@ -48,7 +48,8 @@ rm -rf "$REPO/build"
 echo "== 3/4 assemble $OUT"
 rm -rf "$OUT"
 mkdir -p "$OUT/fw/app" "$OUT/fw/util" "$OUT/ibex-demo-system/$IMG_REL"
-cp "$REPO"/util/smartartix/*.bat "$OUT/"
+cp "$REPO"/util/smartartix/*.bat "$REPO"/util/smartartix/*.sh "$OUT/"
+chmod +x "$OUT"/*.sh
 cp -r "$SW/common" "$OUT/fw/common" && rm -f "$OUT/fw/common/CMakeLists.txt"
 cp "$REPO/sw/common/link.ld" "$OUT/fw/link.ld"
 cp "$SW/demo/$NAME/main.c" "$OUT/fw/app/main.c"
