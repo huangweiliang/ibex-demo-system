@@ -48,7 +48,8 @@ rm -rf "$REPO/build"
 echo "== 3/4 assemble $OUT"
 rm -rf "$OUT"
 mkdir -p "$OUT/fw/app" "$OUT/fw/util" "$OUT/ibex-demo-system/$IMG_REL"
-cp "$REPO"/util/smartartix/*.bat "$REPO"/util/smartartix/*.sh "$OUT/"
+cp "$REPO"/util/smartartix/*.bat "$REPO"/util/smartartix/*.sh \
+   "$REPO"/util/smartartix/*.tcl "$REPO"/util/smartartix/*.py "$OUT/"
 chmod +x "$OUT"/*.sh
 cp "$REPO/util/smartartix-openocd-cfg.tcl" "$OUT/"
 cp -r "$SW/common" "$OUT/fw/common" && rm -f "$OUT/fw/common/CMakeLists.txt"

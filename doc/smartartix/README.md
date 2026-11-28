@@ -7,7 +7,20 @@
 - Full walkthrough (Chinese): [IBEX_SMART_ARTIX_GUIDE.html](IBEX_SMART_ARTIX_GUIDE.html)
 - Beginner Verilog + code-reading book (Chinese): [book/README.md](book/README.md) (renders on GitHub) / [index.html](book/index.html)
 
-## Quick firmware reload over JTAG (no re-synthesis)
+## Quick firmware reload with updatemem (no re-synthesis, recommended)
+
+Patches the program inside the existing bitstream (seconds instead of a full build).
+
+1. Once, after `build_ibex.bat`: run `make_mmi.bat` (writes `ibex.mmi`, the RAM location map).
+2. After every C change: `reload_bit.bat` (builds firmware, `bin2mem.py`, `updatemem`,
+   then programs `ibex_new.bit`). `reload_bit.bat noprogram` only makes the bitstream.
+3. If the board runs but the program misbehaves, the .mem word/byte order may be wrong:
+   `set MEMOPT=--bytes` and retry.
+
+Not yet tested with Vivado 2018.3 on the real board (the .mmi format and `-proc dummy`
+are assumed from the Vivado documentation).
+
+## Alternative: quick firmware reload over JTAG (OpenOCD)
 
 The Ibex debug module is on the FPGA's own JTAG chain (BSCANE2), reachable through the
 board's FT2232HL channel A, so OpenOCD can load a new program into the running CPU.
