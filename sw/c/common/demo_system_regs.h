@@ -15,6 +15,9 @@
 
 #define SPI0_BASE 0x80004000
 
+#define DDR3_BASE 0x40000000  // 512 MiB, only on top_smartartix_ddr3
+#define DDR3_SIZE 0x20000000
+
 #define SIM_CTRL_BASE 0x20000
 #define SIM_CTRL_OUT 0x0
 #define SIM_CTRL_CTRL 0x8

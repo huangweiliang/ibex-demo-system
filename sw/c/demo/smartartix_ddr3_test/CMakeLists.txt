@@ -1,0 +1,2 @@
+add_executable(smartartix_ddr3_test main.c)
+target_link_libraries(smartartix_ddr3_test common)

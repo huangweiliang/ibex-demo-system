@@ -11,7 +11,9 @@
  * This implementation doesn't handle the full bus protocol, but makes the
  * following simplifying assumptions.
  *
- * - All devices (slaves) must respond in the next cycle after the request.
+ * - Devices (slaves) respond with rvalid some cycles after the request. A
+ *   device that answers later than the next cycle must be the only one with an
+ *   outstanding request (the bus keeps a single response route).
  * - Host (master) arbitration is strictly priority based.
  */
 module bus #(
@@ -92,9 +94,12 @@ module bus #(
         device_sel_resp <= '0;
         decode_err_resp <= 1'b0;
      end else begin
-        // Responses are always expected 1 cycle after the request
-        device_sel_resp <= device_sel_req;
-        host_sel_resp <= host_sel_req;
+        // The response route is latched with each request and held until the
+        // next one, so slow devices can answer many cycles later.
+        if (host_sel_valid) begin
+          device_sel_resp <= device_sel_req;
+          host_sel_resp <= host_sel_req;
+        end
         // Decode failed; no device matched?
         decode_err_resp <= host_sel_valid & !device_sel_valid;
      end

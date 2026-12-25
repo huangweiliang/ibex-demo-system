@@ -16,7 +16,9 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$REPO/windows_pkg}"
 FUSESOC="${FUSESOC:-fusesoc}"
-NAME=smartartix_hello
+# DEMO=smartartix_hello|smartartix_ddr3_test   TARGET=smartartix|smartartix_ddr3  (env overrides)
+NAME="${DEMO:-smartartix_hello}"
+TARGET="${TARGET:-smartartix}"
 IMG_REL=sw/c/build/demo/$NAME
 
 # Pick whichever RISC-V GCC is available.
@@ -42,7 +44,7 @@ python3 "$REPO/util/bin2vmem.py" "$IMG/$NAME.bin" "$IMG/$NAME.vmem"
 echo "== 2/4 generate Vivado scripts with FuseSoC"
 rm -rf "$REPO/build"
 # SRAMInitFile is resolved by Vivado relative to .../build/<core>/<target>/<core>.runs/synth_1
-( cd "$REPO" && "$FUSESOC" --cores-root=. run --target=synth_smartartix --setup \
+( cd "$REPO" && "$FUSESOC" --cores-root=. run --target=synth_$TARGET --setup \
     lowrisc:ibex:demo_system --SRAMInitFile=../../../../../$IMG_REL/$NAME.vmem )
 
 echo "== 3/4 assemble $OUT"
@@ -51,6 +53,7 @@ mkdir -p "$OUT/fw/app" "$OUT/fw/util" "$OUT/ibex-demo-system/$IMG_REL"
 cp "$REPO"/util/smartartix/*.bat "$REPO"/util/smartartix/*.sh \
    "$REPO"/util/smartartix/*.tcl "$REPO"/util/smartartix/*.py "$OUT/"
 chmod +x "$OUT"/*.sh
+sed -i "s/synth_smartartix-vivado/synth_$TARGET-vivado/" "$OUT"/*.bat "$OUT"/*.tcl "$OUT"/*.sh
 cp "$REPO/util/smartartix-openocd-cfg.tcl" "$OUT/"
 cp -r "$SW/common" "$OUT/fw/common" && rm -f "$OUT/fw/common/CMakeLists.txt"
 cp "$REPO/sw/common/link.ld" "$OUT/fw/link.ld"

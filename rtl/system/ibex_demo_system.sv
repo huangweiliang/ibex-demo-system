@@ -36,11 +36,25 @@ module ibex_demo_system #(
   input  logic        tms_i,    // JTAG test mode select pad
   input  logic        trst_ni,  // JTAG test reset pad
   input  logic        td_i,     // JTAG test data input pad
-  output logic        td_o      // JTAG test data output pad
+  output logic        td_o,     // JTAG test data output pad
+
+  // Optional external memory-mapped device (e.g. DDR3 bridge). The device may
+  // take any number of cycles to answer: rvalid_i is accepted whenever it comes.
+  output logic        ext_req_o,
+  output logic [31:0] ext_addr_o,
+  output logic        ext_we_o,
+  output logic [ 3:0] ext_be_o,
+  output logic [31:0] ext_wdata_o,
+  input  logic        ext_rvalid_i,
+  input  logic [31:0] ext_rdata_i
 );
   localparam logic [31:0] MEM_SIZE      = 128 * 1024; // 128 KiB
   localparam logic [31:0] MEM_START     = 32'h00100000;
   localparam logic [31:0] MEM_MASK      = ~(MEM_SIZE-1);
+
+  localparam logic [31:0] EXT_SIZE      = 512 * 1024 * 1024; // 512 MiB
+  localparam logic [31:0] EXT_START     = 32'h40000000;
+  localparam logic [31:0] EXT_MASK      = ~(EXT_SIZE-1);
 
   localparam logic [31:0] GPIO_SIZE     =  4 * 1024; //  4 KiB
   localparam logic [31:0] GPIO_START    = 32'h80000000;
@@ -89,10 +103,11 @@ module ibex_demo_system #(
     Timer,
     Spi,
     SimCtrl,
+    Ext,
     DbgDev
   } bus_device_e;
 
-  localparam int NrDevices = DBG ? 8 : 7;
+  localparam int NrDevices = DBG ? 9 : 8;
   localparam int NrHosts   = DBG ? 2 : 1;
 
   // Interrupts.
@@ -162,6 +177,8 @@ module ibex_demo_system #(
   assign cfg_device_addr_mask[Timer]   = TIMER_MASK;
   assign cfg_device_addr_base[Spi]     = SPI_START;
   assign cfg_device_addr_mask[Spi]     = SPI_MASK;
+  assign cfg_device_addr_base[Ext]     = EXT_START;
+  assign cfg_device_addr_mask[Ext]     = EXT_MASK;
   assign cfg_device_addr_base[SimCtrl] = SIM_CTRL_START;
   assign cfg_device_addr_mask[SimCtrl] = SIM_CTRL_MASK;
 
@@ -178,6 +195,15 @@ module ibex_demo_system #(
   assign device_err[Uart]    = 1'b0;
   assign device_err[Spi]     = 1'b0;
   assign device_err[SimCtrl] = 1'b0;
+  assign device_err[Ext]     = 1'b0;
+
+  assign ext_req_o           = device_req[Ext];
+  assign ext_addr_o          = device_addr[Ext];
+  assign ext_we_o            = device_we[Ext];
+  assign ext_be_o            = device_be[Ext];
+  assign ext_wdata_o         = device_wdata[Ext];
+  assign device_rvalid[Ext]  = ext_rvalid_i;
+  assign device_rdata[Ext]   = ext_rdata_i;
 
   bus #(
     .NrDevices    ( NrDevices ),

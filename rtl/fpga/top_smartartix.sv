@@ -37,6 +37,13 @@ module top_smartartix #(
     .spi_tx_o (SPI_TX),
     .spi_sck_o(SPI_SCK),
 
+    .ext_req_o  (),
+    .ext_addr_o (),
+    .ext_we_o   (),
+    .ext_be_o   (),
+    .ext_wdata_o(),
+    .ext_rvalid_i(1'b0),
+    .ext_rdata_i ('0),
     .trst_ni(1'b1),
     .tms_i  (1'b0),
     .tck_i  (1'b0),

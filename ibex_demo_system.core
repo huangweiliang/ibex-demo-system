@@ -78,6 +78,23 @@ filesets:
       - data/pins_smartartix.xdc
     file_type: xdc
 
+  files_xilinx_smartartix_ddr3:
+    depend:
+      - lowrisc:ibex:rv_timer
+      - lowrisc:ibex:fpga_xilinx_shared
+    files:
+      - rtl/fpga/top_smartartix_ddr3.sv
+      - rtl/fpga/ddr3/ddr3_bridge.sv
+      - rtl/fpga/ddr3/create_mig_ip.tcl: { file_type: tclSource }
+      - rtl/fpga/ddr3/mig.prj: { file_type: user }
+    file_type: systemVerilogSource
+
+  files_constraints_smartartix_ddr3:
+    files:
+      - data/pins_smartartix.xdc
+      - data/pins_smartartix_ddr3.xdc
+    file_type: xdc
+
   files_sonata:
     depend:
       - lowrisc:ibex:rv_timer
@@ -278,6 +295,19 @@ targets:
       - files_xilinx_smartartix
       - files_constraints_smartartix
     toplevel: top_smartartix
+    tools:
+      vivado:
+        part: "xc7a50tfgg484-2"
+    parameters:
+      - SRAMInitFile
+      - PRIM_DEFAULT_IMPL=prim_pkg::ImplXilinx
+  synth_smartartix_ddr3:
+    <<: *default_target
+    default_tool: vivado
+    filesets_append:
+      - files_xilinx_smartartix_ddr3
+      - files_constraints_smartartix_ddr3
+    toplevel: top_smartartix_ddr3
     tools:
       vivado:
         part: "xc7a50tfgg484-2"

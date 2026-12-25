@@ -10,7 +10,7 @@
 ## 步骤 (Windows, Vivado 2018.3)
 
 1. `vivado -mode batch -source create_project.tcl`(或 Tools → Run Tcl Script)。它会建工程并生成 `clk_wiz_0`(50 MHz → 200 MHz,复位低有效,无 locked)。
-2. 手动添加 **MIG 7 Series**(IP Catalog 搜 MIG),组件名保持 `mig_7series_0`,按下面设置:
+2. (`create_project.tcl` 现在已用 `mig.prj`(取自 HelloFPGA 参考工程)自动创建 MIG,失败时才需要手动;) 手动添加 **MIG 7 Series**(IP Catalog 搜 MIG),组件名保持 `mig_7series_0`,按下面设置:
    - Create Design;不选兼容芯片;DDR3 SDRAM
    - Memory Part `MT41K256M16XX-107`,Data Width 16,周期 2500 ps(400 MHz)
    - 输入时钟周期 5000 ps(200 MHz);Controller Chip Select Pin = Disable

@@ -36,3 +36,31 @@ board's FT2232HL channel A, so OpenOCD can load a new program into the running C
    used with GDB (`openocd -f ...`, then `target extended-remote :3333`).
 
 Not yet tested on the real board.
+
+## DDR3 (512 MB) in the Ibex system
+
+Target `synth_smartartix_ddr3` (top `rtl/fpga/top_smartartix_ddr3.sv`) maps the DDR3 at
+`0x40000000`–`0x5FFFFFFF` (`DDR3_BASE`/`DDR3_SIZE` in `sw/common/demo_system_regs.h`). The CPU
+reaches it with ordinary loads/stores (8/16/32-bit); **code still runs from the 128 KiB BRAM**
+(instruction fetch does not use the bus), the DDR3 is for data (buffers, frame buffers, large arrays).
+
+- `rtl/fpga/ddr3/ddr3_bridge.sv`: bus (50 MHz, 32-bit) → MIG app interface (ui_clk, 128-bit); toggle
+  handshakes cross the clocks, byte writes use `app_wdf_mask`. Accesses block until calibration is done.
+- `rtl/fpga/ddr3/mig.prj` + `create_mig_ip.tcl`: the MIG IP is created by the generated Vivado script
+  (settings and DDR3 pinout from the HelloFPGA reference design, MT41K256M16, 400 MHz).
+- `bus.sv` change: the response route is now held until the response arrives, so a device may answer
+  many cycles after the request (only one outstanding access to a slow device; the core never has more).
+- `ibex_demo_system` got an `ext_*` port group for the `0x40000000` window; other boards tie it off.
+- `gp_i[2]` = DDR3 calibration done (`read_gpio(GPIO_IN) & 4`).
+- Speed: a 32-bit access takes tens of CPU cycles (cdc + MIG); use it for bulk data, not hot loops.
+
+Build (Linux), then copy to Windows and run `build_ibex.bat` as usual:
+
+    DEMO=smartartix_ddr3_test TARGET=smartartix_ddr3 util/make_windows_pkg.sh
+
+`sw/c/demo/smartartix_ddr3_test/main.c` writes/reads patterns (word, byte/half-word, a sweep over the
+whole 512 MiB, last word) and prints the result on UART2; LED2 = pass. `dv/ddr3_bridge/run.sh`
+simulates the bridge + bus against a behavioural MIG model (needs Verilator).
+
+Not yet built in Vivado / tested on the board. The first thing to check is the MIG IP creation
+(`create_mig_ip.tcl`) and the clock-group constraint in `data/pins_smartartix_ddr3.xdc`.

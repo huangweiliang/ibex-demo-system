@@ -74,6 +74,13 @@ module top_sonata (
     .spi_tx_o(lcd_copi),
     .spi_sck_o(lcd_clk),
 
+    .ext_req_o  (),
+    .ext_addr_o (),
+    .ext_we_o   (),
+    .ext_be_o   (),
+    .ext_wdata_o(),
+    .ext_rvalid_i(1'b0),
+    .ext_rdata_i ('0),
     .trst_ni(rst_sys_n),
     .tms_i,
     .tck_i,

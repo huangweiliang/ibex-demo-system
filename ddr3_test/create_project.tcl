@@ -18,4 +18,9 @@ set_property -dict [list \
   CONFIG.RESET_PORT {resetn}] [get_ips clk_wiz_0]
 generate_target all [get_ips clk_wiz_0]
 
-puts "Next: add the MIG 7 Series IP named mig_7series_0 (README.md step 2), then generate the bitstream."
+# MIG with the settings and pinout of the HelloFPGA reference design (mig.prj, taken from their project)
+create_ip -name mig_7series -vendor xilinx.com -library ip -module_name mig_7series_0
+set_property -dict [list CONFIG.XML_INPUT_FILE $here/mig.prj CONFIG.RESET_BOARD_INTERFACE {Custom} \
+  CONFIG.MIG_DONT_TOUCH_PARAM {Custom} CONFIG.BOARD_MIG_PARAM {Custom}] [get_ips mig_7series_0]
+generate_target all [get_ips mig_7series_0]
+puts "Done. Run synthesis/implementation/bitstream. (If the MIG creation failed, add it by hand: README.md step 2.)"
