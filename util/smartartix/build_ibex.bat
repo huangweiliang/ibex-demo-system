@@ -4,12 +4,19 @@ REM Builds the Ibex demo system for Smart Artix and writes the bitstream.
 set PATH=C:\Xilinx\Vivado\2018.3\bin;%PATH%
 REM MIG generates very long paths (>260 chars); map this folder to a short drive letter.
 set DRV=
-for %%D in (X Y Z W V U) do if not exist %%D:\ if not defined DRV set DRV=%%D:
+for %%D in (Z Y X W V U T S R Q P O N M L K J I H G) do call :try %%D
 if not defined DRV (echo No free drive letter & exit /b 1)
-subst %DRV% "%~dp0."
 cd /d %DRV%\ibex-demo-system\build\lowrisc_ibex_demo_system_0\synth_smartartix-vivado
 call vivado -notrace -mode batch -source lowrisc_ibex_demo_system_0.tcl || exit /b 1
 call vivado -notrace -mode batch -source lowrisc_ibex_demo_system_0_synth.tcl lowrisc_ibex_demo_system_0.xpr || exit /b 1
 call vivado -notrace -mode batch -source lowrisc_ibex_demo_system_0_run.tcl lowrisc_ibex_demo_system_0.xpr || exit /b 1
 echo Bitstream: %~dp0ibex-demo-system\build\lowrisc_ibex_demo_system_0\synth_smartartix-vivado\lowrisc_ibex_demo_system_0.bit
 subst %DRV% /d
+exit /b 0
+
+:try
+if defined DRV exit /b 0
+if exist %1:\ exit /b 0
+subst %1: "%~dp0." >nul 2>&1
+if not errorlevel 1 set DRV=%1:
+exit /b 0
