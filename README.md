@@ -25,6 +25,8 @@
 >
 > HDMI TX colour-bar test (800x600@60, standalone, Vivado 2018.3): [hdmi_test/](hdmi_test/README.md).
 >
+> DDR3 read/write test (MIG, standalone): [ddr3_test/](ddr3_test/README.md).
+>
 > **Working example and tools:** the verified Windows package is in [examples/smartartix](examples/smartartix);
 > the RISC-V toolchain and offline FuseSoC wheels are attached to the
 > [smartartix-tools-v1 release](../../releases/tag/smartartix-tools-v1). All code is on `main`.
