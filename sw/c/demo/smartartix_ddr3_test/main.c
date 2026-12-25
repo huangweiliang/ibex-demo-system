@@ -69,39 +69,48 @@ static uint32_t full_test(void) {
   timer_t_ tw = {0, 0}, tr = {0, 0};
   uint32_t errors = 0, shown = 0;
 
-  puts("write ");
   for (uint32_t m = 0; m < MIBS; m++) {
     volatile uint32_t *p = DDR + (uint32_t)m * MIB_WORDS;
     uint32_t base = m * MIB_WORDS;
     uint32_t t0 = cycles();
     for (uint32_t i = 0; i < MIB_WORDS; i++) p[i] = pattern(base + i);
     timer_add(&tw, cycles() - t0);
-    if ((m & 31) == 31) putchar('.');
+    puts("write MiB 0x");
+    puthex(m);
+    puts(" @0x");
+    puthex(DDR3_BASE + m * 1024 * 1024);
+    puts(" done\n");
   }
-  puts(" done\nread  ");
+  puts("write phase done\n");
   for (uint32_t m = 0; m < MIBS; m++) {
     volatile uint32_t *p = DDR + (uint32_t)m * MIB_WORDS;
     uint32_t base = m * MIB_WORDS;
     uint32_t t0 = cycles();
+    uint32_t block_err = 0;
     for (uint32_t i = 0; i < MIB_WORDS; i++) {
       uint32_t v = p[i];
       if (v != pattern(base + i)) {
         errors++;
+        block_err++;
         if (shown < 4) {  // first few bad words
           shown++;
-          puts("\n  bad @0x");
+          puts("  bad @0x");
           puthex(DDR3_BASE + (base + i) * 4);
           puts(" got 0x");
           puthex(v);
           puts(" want 0x");
           puthex(pattern(base + i));
+          putchar('\n');
         }
       }
     }
     timer_add(&tr, cycles() - t0);
-    if ((m & 31) == 31) putchar('.');
+    puts("read  MiB 0x");
+    puthex(m);
+    puts(block_err ? " FAIL, bad words 0x" : " ok");
+    if (block_err) puthex(block_err);
+    putchar('\n');
   }
-  puts(" done\n");
   puts("  write time 0x");
   puthex(tw.secs);
   puts(" s, read time 0x");
