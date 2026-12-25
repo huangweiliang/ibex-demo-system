@@ -1,6 +1,7 @@
 // DDR3 test for the Smart Artix DDR3 build (top_smartartix_ddr3): 512 MiB at 0x40000000.
 // Needs the bitstream from the synth_smartartix_ddr3 target. UART2, 115200 8N1.
-// LED1 = running, LED2 = all tests passed.
+// Press KEY1 to run the full test: every word of the 512 MiB is written, then read back.
+// LEDs: LED1 = ready, none = running, LED2 = last run passed, LED1+LED2 = last run failed.
 #include <stdint.h>
 
 #include "demo_system.h"
@@ -17,70 +18,130 @@ static inline uint32_t cycles(void) {
   return c;
 }
 
-static uint32_t pattern(uint32_t i) { return i * 0x9E3779B1u ^ 0xA5A5A5A5u; }
+#define CPU_HZ 50000000u
+#define MIB_WORDS (1024 * 1024 / 4)
+#define MIBS (DDR3_SIZE / (1024 * 1024))
 
-static int check(const char *name, uint32_t errors) {
+// the pattern changes every run, so data left over from the previous run cannot pass
+static uint32_t seed;
+static uint32_t pattern(uint32_t i) { return (i * 0x9E3779B1u) ^ seed; }
+
+static void report(const char *name, uint32_t errors) {
   puts(name);
-  puts(errors ? ": FAIL, errors 0x" : ": ok");
-  if (errors) puthex(errors);
+  if (errors) {
+    puts(": FAIL, errors 0x");
+    puthex(errors);
+  } else {
+    puts(": ok");
+  }
   putchar('\n');
-  return errors != 0;
+}
+
+// accumulates cycle deltas into seconds so the 32-bit mcycle wrap does not matter
+typedef struct {
+  uint32_t secs, acc;
+} timer_t_;
+
+static void timer_add(timer_t_ *t, uint32_t delta) {
+  t->acc += delta;
+  while (t->acc >= CPU_HZ) {
+    t->acc -= CPU_HZ;
+    t->secs++;
+  }
+}
+
+static uint32_t small_tests(void) {
+  uint32_t err = 0;
+  DDR[0x100] = 0x11223344;
+  DDR8[0x400] = 0xAA;
+  DDR8[0x403] = 0xBB;
+  DDR16[0x201] = 0xCCDD;
+  err += (DDR[0x100] != 0xCCDD33AA);
+  DDR[0x101] = 0x01020304;
+  DDR8[0x404 + 2] = 0x7E;
+  err += (DDR[0x101] != 0x017E0304);
+  err += (DDR8[0x401] != 0x33) + (DDR16[0x200] != 0x33AA);
+  return err;
+}
+
+// Writes then reads the whole memory in 1 MiB steps; returns the number of bad words.
+static uint32_t full_test(void) {
+  timer_t_ tw = {0, 0}, tr = {0, 0};
+  uint32_t errors = 0, shown = 0;
+
+  puts("write ");
+  for (uint32_t m = 0; m < MIBS; m++) {
+    volatile uint32_t *p = DDR + (uint32_t)m * MIB_WORDS;
+    uint32_t base = m * MIB_WORDS;
+    uint32_t t0 = cycles();
+    for (uint32_t i = 0; i < MIB_WORDS; i++) p[i] = pattern(base + i);
+    timer_add(&tw, cycles() - t0);
+    if ((m & 31) == 31) putchar('.');
+  }
+  puts(" done\nread  ");
+  for (uint32_t m = 0; m < MIBS; m++) {
+    volatile uint32_t *p = DDR + (uint32_t)m * MIB_WORDS;
+    uint32_t base = m * MIB_WORDS;
+    uint32_t t0 = cycles();
+    for (uint32_t i = 0; i < MIB_WORDS; i++) {
+      uint32_t v = p[i];
+      if (v != pattern(base + i)) {
+        errors++;
+        if (shown < 4) {  // first few bad words
+          shown++;
+          puts("\n  bad @0x");
+          puthex(DDR3_BASE + (base + i) * 4);
+          puts(" got 0x");
+          puthex(v);
+          puts(" want 0x");
+          puthex(pattern(base + i));
+        }
+      }
+    }
+    timer_add(&tr, cycles() - t0);
+    if ((m & 31) == 31) putchar('.');
+  }
+  puts(" done\n");
+  puts("  write time 0x");
+  puthex(tw.secs);
+  puts(" s, read time 0x");
+  puthex(tr.secs);
+  puts(" s\n");
+  return errors;
 }
 
 int main(void) {
-  set_outputs(GPIO_OUT, 0x1);
   puts("DDR3 test, 512 MiB at 0x40000000\n");
+  set_outputs(GPIO_OUT, 0x1);
 
   puts("waiting for DDR3 calibration... ");
   while (!(read_gpio(GPIO_IN) & CALIB_BIT)) {
   }
   puts("done\n");
+  set_outputs(GPIO_OUT, 0x1);
 
-  int fail = 0;
-  uint32_t err;
-  const uint32_t words = 64 * 1024 / 4;  // 64 KiB
+  for (uint32_t run = 1;; run++) {
+    puts("\nPress KEY1 to run the full 512 MiB test\n");
+    while (read_gpio(GPIO_IN_DBNC) & 0x1) {  // wait until released
+    }
+    while (!(read_gpio(GPIO_IN_DBNC) & 0x1)) {  // wait for press
+    }
 
-  // 1. word write/read, with timing
-  uint32_t t0 = cycles();
-  for (uint32_t i = 0; i < words; i++) DDR[i] = pattern(i);
-  uint32_t t1 = cycles();
-  err = 0;
-  for (uint32_t i = 0; i < words; i++)
-    if (DDR[i] != pattern(i)) err++;
-  uint32_t t2 = cycles();
-  fail |= check("word pattern 64 KiB", err);
-  puts("  cycles per write 0x");
-  puthex((t1 - t0) / words);
-  puts(", per read 0x");
-  puthex((t2 - t1) / words);
-  putchar('\n');
+    seed = run * 0x01010101u ^ 0xA5A5A5A5u;
+    set_outputs(GPIO_OUT, 0x0);
+    puts("run 0x");
+    puthex(run);
+    putchar('\n');
 
-  // 2. byte and halfword accesses (byte lanes / write masks)
-  DDR[0x100] = 0x11223344;
-  DDR8[0x400] = 0xAA;
-  DDR8[0x403] = 0xBB;
-  DDR16[0x201] = 0xCCDD;  // upper half of word 0x100
-  err = (DDR[0x100] != 0xCCDD33AA) ? 1 : 0;
-  DDR[0x101] = 0x01020304;
-  DDR8[0x404 + 2] = 0x7E;
-  err += (DDR[0x101] != 0x017E0304);
-  err += (DDR8[0x401] != 0x33) + (DDR16[0x200] != 0x33AA);
-  fail |= check("byte/halfword", err);
+    uint32_t fail = 0, err;
+    err = small_tests();
+    report("byte/halfword", err);
+    fail |= err;
+    err = full_test();
+    report("full 512 MiB", err);
+    fail |= err;
 
-  // 3. one word every 1 MiB over the whole 512 MiB (address decoding, all banks/rows)
-  const uint32_t step = 1024 * 1024 / 4;
-  const uint32_t n = DDR3_SIZE / 4 / step;
-  for (uint32_t i = 0; i < n; i++) DDR[i * step + 5] = pattern(i + 1000);
-  err = 0;
-  for (uint32_t i = 0; i < n; i++)
-    if (DDR[i * step + 5] != pattern(i + 1000)) err++;
-  fail |= check("512 MiB sweep", err);
-
-  // 4. last word of the memory
-  DDR[DDR3_SIZE / 4 - 1] = 0xDEADBEEF;
-  fail |= check("last word", DDR[DDR3_SIZE / 4 - 1] != 0xDEADBEEF);
-
-  puts(fail ? "RESULT: FAIL\n" : "RESULT: PASS\n");
-  set_outputs(GPIO_OUT, fail ? 0x1 : 0x2);
-  while (1) asm volatile("wfi");
+    puts(fail ? "RESULT: FAIL\n" : "RESULT: PASS\n");
+    set_outputs(GPIO_OUT, fail ? 0x3 : 0x2);
+  }
 }
