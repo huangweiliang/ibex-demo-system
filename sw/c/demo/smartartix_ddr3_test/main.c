@@ -1,7 +1,9 @@
 // DDR3 test for the Smart Artix DDR3 build (top_smartartix_ddr3): 512 MiB at 0x40000000.
 // Needs the bitstream from the synth_smartartix_ddr3 target. UART2, 115200 8N1.
 // Press KEY1 to run the full test: every word of the 512 MiB is written, then read back.
-// LED1 = running, LED2 = all tests passed (LED1 stays on if a test failed).
+// LEDs: after DDR3 calibration both blink 3x, then they alternate while waiting for KEY1.
+// KEY1: LED2 blinks 2x, then the test runs (LED2 on, LED1 toggles once per 1 MiB step),
+// then both blink 2x and the alternating idle pattern resumes. The result is on the UART.
 #include <stdint.h>
 
 #include "demo_system.h"
@@ -50,6 +52,54 @@ static void timer_add(timer_t_ *t, uint32_t delta) {
   }
 }
 
+#define KEY_PRESSED() (read_gpio(GPIO_IN_DBNC) & 0x1)
+
+static void delay_ms(uint32_t ms) {
+  uint32_t t0 = cycles();
+  while ((cycles() - t0) < ms * (CPU_HZ / 1000)) {
+  }
+}
+
+static void blink_both(int n) {
+  for (int i = 0; i < n; i++) {
+    set_outputs(GPIO_OUT, 0x3);
+    delay_ms(200);
+    set_outputs(GPIO_OUT, 0x0);
+    delay_ms(200);
+  }
+}
+
+static void blink_led2(int n) {
+  for (int i = 0; i < n; i++) {
+    set_outputs(GPIO_OUT, 0x2);
+    delay_ms(200);
+    set_outputs(GPIO_OUT, 0x0);
+    delay_ms(200);
+  }
+}
+
+// Alternates LED1/LED2 until KEY1 is pressed.
+static void idle_until_key(void) {
+  while (KEY_PRESSED()) {  // ignore a key still held from before
+  }
+  uint32_t leds = 0x1;
+  for (;;) {
+    set_outputs(GPIO_OUT, leds);
+    uint32_t t0 = cycles();
+    while ((cycles() - t0) < 300 * (CPU_HZ / 1000)) {
+      if (KEY_PRESSED()) return;
+    }
+    leds ^= 0x3;
+  }
+}
+
+// LED2 stays on, LED1 toggles once per 1 MiB step
+static uint32_t led1;
+static void step_led(void) {
+  led1 ^= 0x1;
+  set_outputs(GPIO_OUT, 0x2 | led1);
+}
+
 static uint32_t small_tests(void) {
   uint32_t err = 0;
   DDR[0x100] = 0x11223344;
@@ -80,6 +130,7 @@ static uint32_t full_test(void) {
     puts(" @0x");
     puthex(DDR3_BASE + m * 1024 * 1024);
     puts(" done\n");
+    step_led();
   }
   puts("write phase done\n");
   for (uint32_t m = 0; m < MIBS; m++) {
@@ -110,6 +161,7 @@ static uint32_t full_test(void) {
     puts(block_err ? " FAIL, bad words 0x" : " ok");
     if (block_err) puthex(block_err);
     putchar('\n');
+    step_led();
   }
   puts("  write time 0x");
   puthex(tw.secs);
@@ -127,17 +179,16 @@ int main(void) {
   while (!(read_gpio(GPIO_IN) & CALIB_BIT)) {
   }
   puts("done\n");
-  set_outputs(GPIO_OUT, 0x1);
+  blink_both(3);
 
   for (uint32_t run = 1;; run++) {
     puts("\nPress KEY1 to run the full 512 MiB test\n");
-    while (read_gpio(GPIO_IN_DBNC) & 0x1) {  // wait until released
-    }
-    while (!(read_gpio(GPIO_IN_DBNC) & 0x1)) {  // wait for press
-    }
+    idle_until_key();
+    blink_led2(2);
 
     seed = run * 0x01010101u ^ 0xA5A5A5A5u;
-    set_outputs(GPIO_OUT, 0x1);
+    led1 = 0;
+    set_outputs(GPIO_OUT, 0x2);
     puts("run 0x");
     puthex(run);
     putchar('\n');
@@ -151,6 +202,6 @@ int main(void) {
     fail |= err;
 
     puts(fail ? "RESULT: FAIL\n" : "RESULT: PASS\n");
-    set_outputs(GPIO_OUT, fail ? 0x1 : 0x2);
+    blink_both(2);
   }
 }
