@@ -1,7 +1,7 @@
 // DDR3 test for the Smart Artix DDR3 build (top_smartartix_ddr3): 512 MiB at 0x40000000.
 // Needs the bitstream from the synth_smartartix_ddr3 target. UART2, 115200 8N1.
 // Press KEY1 to run the full test: every word of the 512 MiB is written, then read back.
-// LEDs: LED1 = ready, none = running, LED2 = last run passed, LED1+LED2 = last run failed.
+// LED1 = running, LED2 = all tests passed (LED1 stays on if a test failed).
 #include <stdint.h>
 
 #include "demo_system.h"
@@ -137,7 +137,7 @@ int main(void) {
     }
 
     seed = run * 0x01010101u ^ 0xA5A5A5A5u;
-    set_outputs(GPIO_OUT, 0x0);
+    set_outputs(GPIO_OUT, 0x1);
     puts("run 0x");
     puthex(run);
     putchar('\n');
@@ -151,6 +151,6 @@ int main(void) {
     fail |= err;
 
     puts(fail ? "RESULT: FAIL\n" : "RESULT: PASS\n");
-    set_outputs(GPIO_OUT, fail ? 0x3 : 0x2);
+    set_outputs(GPIO_OUT, fail ? 0x1 : 0x2);
   }
 }
